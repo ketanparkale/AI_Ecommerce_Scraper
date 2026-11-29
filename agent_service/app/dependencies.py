@@ -107,8 +107,6 @@ def get_review_search_tool() -> StructuredTool:
 
 # LangGraph lifecycle
 
-# LangGraph lifecycle
-
 _agent_graph = None
 _checkpointer = None
 
