@@ -3,9 +3,10 @@ import logging
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.errors import GraphRecursionError
 
 from app.rag.redis_review_store import ensure_review_index
 from app.database.redis_client import connect_redis, close_redis, get_redis
@@ -44,14 +45,37 @@ def get_agent_graph() -> CompiledStateGraph:
     return dependencies.get_agent_graph()
 
 
+
 @app.post("/agent/chat", response_model=AgentResponse)
 async def chat(
     request: AgentRequest,
+    authorization: str | None = Header(default=None),
     graph: CompiledStateGraph = Depends(get_agent_graph),
 ):
+    if not authorization:
+        raise HTTPException(
+            status_code=401,
+            detail="Authorization header is required.",
+        )
+
+    scheme, separator, access_token = authorization.partition(" ")
+
+    access_token = access_token.strip()
+
+    if (
+        not separator
+        or scheme.lower() != "bearer"
+        or not access_token
+        or any(char.isspace() for char in access_token)
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="A valid Bearer token is required.",
+        )
+
     try:
-        print("inside the chat function")
         conversation_id = request.conversation_id or uuid4()
+
         config = {
             "configurable": {
                 "thread_id": str(conversation_id)
@@ -64,39 +88,71 @@ async def chat(
             conversation_id,
         )
 
-        result = await graph.ainvoke(
-            {
-                "messages": [
-                    HumanMessage(content=request.message)
-                ]
-            },
-            config=config,
-        )
+        try:
+            result = await graph.ainvoke(
+                {
+                    "messages": [
+                        HumanMessage(content=request.message)
+                    ]
+                },
+                config=config,
+                context={
+                    "access_token": access_token,
+                },
+            )
 
-        # Get the structured response from the graph state.
+        except GraphRecursionError:
+            logger.warning(
+                "Agent recursion limit reached for conversation: %s",
+                conversation_id,
+            )
+
+            return AgentResponse(
+                conversation_id=conversation_id,
+                answer=AgentAnswer(
+                    summary=(
+                        "I reached the maximum processing steps "
+                        "for this request. Please try a more specific question."
+                    )
+                ),
+                tool_results=[],
+                iteration_limit_reached=True,
+            )
+
         structured_answer = result.get("answer")
 
         if structured_answer is None:
             answer = AgentAnswer(
                 summary="I couldn't generate an answer. Please try again."
             )
-
         else:
             if hasattr(structured_answer, "model_dump"):
                 structured_answer = structured_answer.model_dump()
 
             answer = AgentAnswer.model_validate(structured_answer)
 
-        # Collect tool execution results.
-        tool_results = []
-        print("result messages: ", result["messages"])
-        for message in result["messages"]:
-            if isinstance(message, ToolMessage):
-                tool_results.append({
-                    "tool": message.name,
-                    "result": message.content,
-                    "error": message.status == "error",
-                })
+        messages = result.get("messages", [])
+
+        last_human_index = max(
+            (
+                index
+                for index, message in enumerate(messages)
+                if isinstance(message, HumanMessage)
+            ),
+            default=-1,
+        )
+
+        current_turn_messages = messages[last_human_index + 1:]
+
+        tool_results = [
+            {
+                "tool": message.name,
+                "result": message.content,
+                "error": message.status == "error",
+            }
+            for message in current_turn_messages
+            if isinstance(message, ToolMessage)
+        ]
 
         return AgentResponse(
             conversation_id=conversation_id,

@@ -2,6 +2,7 @@
 from functools import lru_cache
 
 from langchain_core.tools import StructuredTool
+from langgraph.checkpoint.redis.aio import AsyncRedisSaver
 
 from app.clients.product_scraper_client import ProductScraperClient
 from app.clients.review_scraper_client import ReviewScraperClient
@@ -16,16 +17,18 @@ from app.services.review_ingestion_service import ReviewIngestionService
 from app.tools.product_tool import create_product_tool
 from app.tools.review_tool import create_review_tool
 from app.tools.review_search_tool import create_review_search_tool
+
+from app.tools.monitoring_tools import (
+    create_price_watch_tool,
+    create_size_availability_watch_tool,
+    create_pause_watch_tool,
+    create_delete_watch_tool,
+)
+
 from app.agents.agent_graph import build_agent_graph
 from app.llm.langchain_llm import get_llm
-from langgraph.checkpoint.redis.aio import AsyncRedisSaver
-
 from app.database.redis_client import get_redis
-from app.agents.agent_graph import build_agent_graph
-import logging
 
-
-logger = logging.getLogger(__name__)
 
 # Scraper clients
 
@@ -79,7 +82,7 @@ def get_review_search_service() -> ReviewSearchService:
     )
 
 
-# LangChain tools
+# Existing product and review tools
 
 @lru_cache
 def get_product_tool() -> StructuredTool:
@@ -101,22 +104,10 @@ def get_review_search_tool() -> StructuredTool:
         get_review_search_service()
     )
 
-@lru_cache
-def get_agent_graph():
-    tools = [
-        get_product_tool(),
-        get_review_tool(),
-        get_review_search_tool(),
-    ]
 
-    return build_agent_graph(
-        llm=get_llm(),
-        tools=tools,
-    )
+# LangGraph lifecycle
 
-
-
-# LangGraph initialization
+# LangGraph lifecycle
 
 _agent_graph = None
 _checkpointer = None
@@ -126,35 +117,43 @@ async def initialize_agent_graph():
 
     global _agent_graph, _checkpointer
 
+    # Prevent accidental repeated initialization.
+    if _agent_graph is not None:
+        return
+
     tools = [
         get_product_tool(),
         get_review_tool(),
         get_review_search_tool(),
+        create_price_watch_tool(),
+        create_size_availability_watch_tool(),
+        create_pause_watch_tool(),
+        create_delete_watch_tool(),
     ]
 
-   
     ttl_config = {
-        "default_ttl": 1440,       # Minutes
+        "default_ttl": 1440,
         "refresh_on_read": True,
     }
 
-    # Reuse the existing asynchronous Redis connection.
-    _checkpointer = AsyncRedisSaver(
+    checkpointer = AsyncRedisSaver(
         redis_client=get_redis(),
         checkpoint_prefix="agent_checkpoint",
         checkpoint_write_prefix="agent_checkpoint_write",
         ttl=ttl_config,
     )
 
-    # Create the required Redis indexes.
-    await _checkpointer.asetup()
+    await checkpointer.asetup()
 
-    # Compile the graph with persistent state.
-    _agent_graph = build_agent_graph(
+    agent_graph = build_agent_graph(
         llm=get_llm(),
         tools=tools,
-        checkpointer=_checkpointer,
+        checkpointer=checkpointer,
     )
+
+    # Assign only after successful initialization.
+    _checkpointer = checkpointer
+    _agent_graph = agent_graph
 
 
 def get_agent_graph():

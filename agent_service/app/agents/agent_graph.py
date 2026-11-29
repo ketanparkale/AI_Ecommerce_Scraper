@@ -13,7 +13,7 @@ from app.agents.graph_state import AgentState
 from app.models.agent_response import ReviewSummary
 from app.prompts.product_prompt import product_assistant_prompt
 from app.models.api_models import AnswerSection
-
+from app.agents.agent_context import AgentContext
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,10 @@ def build_agent_graph(llm, tools, checkpointer):
     # Bind tools to the LLM.
     llm_with_tools = llm.bind_tools(tools)
 
-    builder = StateGraph(AgentState)
+    builder = StateGraph(
+        AgentState,
+        context_schema=AgentContext
+    )
 
 
     async def reset_request_state(state: AgentState):
@@ -82,6 +85,15 @@ def build_agent_graph(llm, tools, checkpointer):
         })
 
         response = await llm_with_tools.ainvoke(prompt_value)
+
+        # Clean reasoning tags before storing a direct response
+        # in graph state and Redis checkpoints.
+        if not response.tool_calls and isinstance(response.content, str):
+            response = response.model_copy(
+                update={
+                    "content": _strip_think(response.content)
+                }
+            )
 
         logger.info(
             "Agent response | tool_calls=%s",
@@ -104,7 +116,7 @@ def build_agent_graph(llm, tools, checkpointer):
         # Return the LLM's direct response.
         if not review_search_results:
 
-            draft = _last_ai_text(state)
+            draft = _strip_think(_last_ai_text(state))
 
             return {
                 "answer": ReviewSummary(
@@ -123,8 +135,7 @@ def build_agent_graph(llm, tools, checkpointer):
 
         user_message = ""
 
-        for message in reversed(state["messages"]):
-
+        for message in reversed(_turn_messages(state)):
             if isinstance(message, HumanMessage):
                 user_message = str(message.content)
                 break
@@ -358,7 +369,7 @@ def build_agent_graph(llm, tools, checkpointer):
         {
             "tools": "tools",
             "format_response": "format_response",
-        },
+        }
     )
 
     builder.add_conditional_edges(
