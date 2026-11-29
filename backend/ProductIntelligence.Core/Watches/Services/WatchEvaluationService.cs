@@ -24,12 +24,11 @@ public class WatchEvaluationService
         );
 
         var triggers = new List<WatchTrigger>();
-        bool notificationGenerated = false;
 
         foreach (var watch in watches)
         {
             var variant = watch.ProductVariant;
-
+            bool watchGeneratedNotification = false;
             // Evaluate price only when a price is available.
             if (variant.CurrentPrice.HasValue)
             {
@@ -38,7 +37,7 @@ public class WatchEvaluationService
 
                 if (shouldNotifyPrice)
                 {   
-                    notificationGenerated = true;
+                    watchGeneratedNotification = false;
 
                     triggers.Add(new WatchTrigger(
                         watch.Id,
@@ -56,7 +55,7 @@ public class WatchEvaluationService
 
             if (shouldNotifyAvailability)
             {
-                notificationGenerated = true;
+                watchGeneratedNotification = false;
 
                 triggers.Add(new WatchTrigger(
                     watch.Id,
@@ -67,7 +66,7 @@ public class WatchEvaluationService
                 ));
             }
             
-            if (notificationGenerated)
+            if (watchGeneratedNotification)
             {
                 watch.MarkNotified();
             }
