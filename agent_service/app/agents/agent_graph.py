@@ -21,20 +21,26 @@ THINK_PATTERN = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
 def _turn_messages(state: AgentState) -> list:
-    """Return messages belonging to the current user turn."""
+    """
+    Return the latest user message and all messages generated
+    during the current conversation turn.
+    """
 
-    messages = state["messages"]
+    messages = state.get("messages", [])
 
-    last_human = max(
+    last_human_index = next(
         (
-            i
-            for i, message in enumerate(messages)
-            if isinstance(message, HumanMessage)
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if isinstance(messages[index], HumanMessage)
         ),
-        default=-1,
+        -1,
     )
 
-    return messages[last_human + 1:]
+    if last_human_index == -1:
+        return []
+
+    return messages[last_human_index:]
 
 
 def _last_ai_text(state: AgentState) -> str:
@@ -51,6 +57,37 @@ def _last_ai_text(state: AgentState) -> str:
 
     return ""
 
+def _build_review_evidence(
+    review_search_results: list[dict],
+) -> str:
+    """
+    Build structured review evidence for the final-answer LLM.
+
+    Keeps the original review fields and excludes no evidence
+    returned by the search service.
+    """
+
+    evidence = []
+
+    for item in review_search_results:
+        review = item.get("review", {})
+
+        evidence.append({
+            "title": review.get("title"),
+            "text": review.get("text"),
+            "rating": review.get("rating"),
+            "author": review.get("author"),
+            "date": review.get("date"),
+            "match_type": item.get("match_type"),
+            "distance": item.get("distance"),
+        })
+
+    return json.dumps(
+        evidence,
+        ensure_ascii=False,
+        default=str,
+        indent=2,
+    )
 
 def _strip_think(text: str) -> str:
     """Remove Qwen reasoning tags from the response."""
@@ -60,6 +97,7 @@ def _strip_think(text: str) -> str:
 
 def build_agent_graph(llm, tools, checkpointer):
 
+    MAX_REVIEW_SEARCH_ATTEMPTS = 2
     # Bind tools to the LLM.
     llm_with_tools = llm.bind_tools(tools)
 
@@ -106,16 +144,12 @@ def build_agent_graph(llm, tools, checkpointer):
 
 
     async def format_response_node(state: AgentState):
+        review_search_results = state.get("review_search_results", [])
 
-        review_search_results = state.get(
-            "review_search_results",
-            []
-        )
-
-        # No review search was performed.
-        # Return the LLM's direct response.
+        # No review search results are available.
+        # This can happen when the agent answers a normal product question
+        # without invoking review-search tools.
         if not review_search_results:
-
             draft = _strip_think(_last_ai_text(state))
 
             return {
@@ -133,6 +167,7 @@ def build_agent_graph(llm, tools, checkpointer):
             pydantic_object=ReviewSummary
         )
 
+        # Extract the latest user question.
         user_message = ""
 
         for message in reversed(_turn_messages(state)):
@@ -140,77 +175,64 @@ def build_agent_graph(llm, tools, checkpointer):
                 user_message = str(message.content)
                 break
 
+        if not user_message:
+            logger.warning("Could not find the current user question.")
+
+        # Prepare review evidence.
+        review_evidence = _build_review_evidence(
+            review_search_results
+        )
+
+        format_instructions = parser.get_format_instructions()
+
         prompt = f"""
-        You are an ecommerce product review analyst.
+            You are an ecommerce customer-review analysis assistant.
 
-        Answer the user's question using ONLY the customer reviews below.
+            Your task is to answer the user's question using only the
+            retrieved customer reviews.
 
-        Rules:
+            USER QUESTION:
+            {user_message}
 
-        1. Read each review's title and text.
-        Ignore the distance values; they show similarity, not relevance.
+            RETRIEVED REVIEW EVIDENCE:
+            {review_evidence}
 
-        2. Classify each review:
+            HOW TO ANALYSE THE EVIDENCE:
 
-        DIRECT:
-        Explicitly answers the user's question.
+            1. Each item represents one retrieved customer review.
+            2. Read the review title and text carefully.
+            3. Use the rating and author only when present.
+            4. match_type identifies whether the result is a semantic or keyword match.
+            5. distance is a similarity distance. Lower values indicate greater similarity.
+            6. Do not use similarity scores as proof that a review supports a claim.
 
-        RELATED:
-        Discusses the same general topic but does not directly answer
-        the user's question.
+            ANSWER REQUIREMENTS:
 
-        IRRELEVANT:
-        Does not address the user's question.
+            1. Answer the user's exact question first.
+            2. Use only the supplied review evidence.
+            3. Distinguish direct matches from related observations.
+            4. Do not treat a high rating as evidence of a specific product feature.
+            5. Do not invent customer experiences, names, ratings, dates or quotations.
+            6. Quote review text accurately.
+            7. If no review directly answers the question, say so.
+            8. Mention how many reviews were retrieved.
+            9. Do not claim that all customer reviews were searched.
+            10. If reviews conflict, present both sides.
+            11. Do not calculate percentages or claim majority opinion unless supported
+                by the retrieved data.
 
-        3. Base the answer on DIRECT reviews.
-        Mention RELATED reviews separately and explain what they do not tell us.
-        Leave out IRRELEVANT reviews.
+            OUTPUT FORMAT:
 
-        4. If there is no DIRECT review, clearly say that the answer
-        was not found in the retrieved reviews.
+            {format_instructions}
 
-        Never claim that no customer has ever mentioned it.
-
-        5. Do not treat a high rating as proof of a specific feature.
-        Do not turn one customer's opinion into a general fact.
-        Do not claim a majority opinion.
-
-        6. For claims such as fake products or defects, distinguish:
-        - A customer who confirms the opposite.
-        - A customer who suspects something.
-        - A customer who explicitly states something.
-
-        Suspicion is not proof.
-
-        7. Include reviews that contradict each other.
-
-        8. Never change or invent review text, ratings or authors.
-
-        9. Populate the reviews field with the actual DIRECT and RELATED
-        reviews used in your answer. Do not leave it empty when relevant
-        reviews are available.
-
-        10. Preserve the original review text and author information.
-
-        Return actual JSON, not a JSON schema.
-        Do not include explanations outside JSON.
-
-        {parser.get_format_instructions()}
-
-        User question:
-        {user_message}
-
-        Review data:
-        {json.dumps(review_search_results, ensure_ascii=False)}
-        """
+            Return only the structured output. Do not include Markdown code fences.
+            """
 
         answer = None
 
         for attempt in range(2):
-
-            response = await llm.ainvoke(prompt)
-
             try:
+                response = await llm.ainvoke(prompt)
 
                 answer = parser.parse(
                     _strip_think(str(response.content))
@@ -219,17 +241,15 @@ def build_agent_graph(llm, tools, checkpointer):
                 break
 
             except Exception:
-
-                logger.warning(
-                    "Could not parse formatted answer (attempt %s)",
+                logger.exception(
+                    "Could not generate or parse formatted answer (attempt %s)",
                     attempt + 1,
                 )
 
         if answer is None:
-
             answer = ReviewSummary(
                 summary=(
-                    f"I retrieved {len(review_search_results)} reviews "
+                    f"I retrieved {len(review_search_results)} reviews, "
                     "but could not summarise them reliably. "
                     "Please try again."
                 ),
@@ -251,12 +271,15 @@ def build_agent_graph(llm, tools, checkpointer):
         answer = ReviewSummary(
             summary=(
                 "I couldn't find sufficiently relevant customer reviews "
-                "to answer that question from the retrieved reviews."
+                "to answer your question."
             ),
             sections=[
                 AnswerSection(
                     title="Search results",
-                    content="No sufficiently relevant reviews were found.",
+                    content=(
+                        "The review search returned no sufficiently "
+                        "relevant matches after two search attempts."
+                    ),
                 )
             ],
             reviews=[],
@@ -304,7 +327,17 @@ def build_agent_graph(llm, tools, checkpointer):
         # The LLM answered directly.
         return "format_response"
 
+
+
     def route_after_tools(state: AgentState) -> str:
+        """
+        Route after tool execution.
+
+        Successful searches go to formatting.
+        A first no-match result gets one retry through the agent.
+        A second no-match result goes to the no-matches response.
+        Errors go directly to the error response.
+        """
 
         status = state.get("review_search_status")
 
@@ -312,12 +345,33 @@ def build_agent_graph(llm, tools, checkpointer):
             return "format_response"
 
         if status == "no_matches":
+            messages = _turn_messages(state)
+
+            search_attempts = sum(
+                1
+                for message in messages
+                if isinstance(message, AIMessage)
+                for tool_call in message.tool_calls
+                if tool_call.get("name") == "search_product_reviews"
+            )
+
+            logger.info(
+                "Review search returned no matches | attempts=%s",
+                search_attempts,
+            )
+
+            if search_attempts < MAX_REVIEW_SEARCH_ATTEMPTS:
+                logger.info("Retrying review search with different keywords.")
+                return "agent"
+
+            logger.info("Review search attempts exhausted.")
             return "no_matches"
 
         if status == "error":
             return "search_error"
 
-        # Return control to the LLM so it can decide what to do next.
+        # Other tools, such as product or monitoring tools,
+        # should return control to the agent.
         return "agent"
 
 

@@ -3,10 +3,11 @@ import logging
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.errors import GraphRecursionError
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.rag.redis_review_store import ensure_review_index
 from app.database.redis_client import connect_redis, close_redis, get_redis
@@ -19,6 +20,11 @@ from app import dependencies
 
 
 logger = logging.getLogger(__name__)
+
+security = HTTPBearer(
+    scheme_name="Bearer Authentication",
+    auto_error=False,
+)
 
 
 @asynccontextmanager
@@ -49,29 +55,22 @@ def get_agent_graph() -> CompiledStateGraph:
 @app.post("/agent/chat", response_model=AgentResponse)
 async def chat(
     request: AgentRequest,
-    authorization: str | None = Header(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     graph: CompiledStateGraph = Depends(get_agent_graph),
 ):
-    if not authorization:
+    if credentials is None:
         raise HTTPException(
             status_code=401,
             detail="Authorization header is required.",
         )
 
-    scheme, separator, access_token = authorization.partition(" ")
-
-    access_token = access_token.strip()
-
-    if (
-        not separator
-        or scheme.lower() != "bearer"
-        or not access_token
-        or any(char.isspace() for char in access_token)
-    ):
+    if credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=401,
-            detail="A valid Bearer token is required.",
+            detail="Bearer authentication is required.",
         )
+
+    access_token = credentials.credentials
 
     try:
         conversation_id = request.conversation_id or uuid4()

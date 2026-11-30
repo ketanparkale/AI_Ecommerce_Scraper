@@ -14,7 +14,7 @@ from app.services.review_search_service import ReviewSearchService
 logger = logging.getLogger(__name__)
 
 MAX_REVIEW_DISTANCE = 0.55
-MAX_REVIEW_SEARCH_CALLS = 3
+MAX_REVIEW_SEARCH_CALLS = 2
 
 
 def create_review_search_tool(
@@ -25,7 +25,7 @@ def create_review_search_tool(
         query: str,
         state: Annotated[dict, InjectedState],
         tool_call_id: Annotated[str, InjectedToolCallId],
-        limit: int = 5,
+        limit: int = 10,
         min_rating: float | None = None,
         max_rating: float | None = None,
     ) -> Command:

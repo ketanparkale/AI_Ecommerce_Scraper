@@ -49,6 +49,7 @@ def create_review_tool(
             update={
                 "current_product_id": product_id,
                 "current_product_title": product_title,
+                "current_product_url": product_url,
                 "messages": [
                     ToolMessage(
                         content=json.dumps(result, default=str),
@@ -64,7 +65,8 @@ def create_review_tool(
         description=(
             "Fetch customer reviews from a Flipkart product URL, "
             "generate embeddings, and store them in Redis. "
-            "Use when the user provides a product URL and requests "
-            "review collection or refresh."
-        ),
+            "Updates the active product context. "
+            "Use when the user requests review collection or refresh, "
+            "or provides a new product URL while asking a review question."
+        )
     )
