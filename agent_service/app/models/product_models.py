@@ -1,21 +1,30 @@
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
 
 
-class SizeVariant(BaseModel):
+class ProductModel(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+    )
+
+
+class SizeVariant(ProductModel):
     size: str
-    pid: str
+    pid: str | None = None
     available: bool
-    price: Optional[float] = None
+    price: float | None = None
 
 
-class ColorVariant(BaseModel):
+class ColorVariant(ProductModel):
     color: str
-    pid: str
+    pid: str | None = None
     sizes: list[SizeVariant]
 
 
-class ProductResponse(BaseModel):
+class ProductResponse(ProductModel):
     title: str
-    brand: Optional[str] = None
+    brand: str | None = None
+    image_url: str | None = None
+    price: float | None = None
     colors: list[ColorVariant]

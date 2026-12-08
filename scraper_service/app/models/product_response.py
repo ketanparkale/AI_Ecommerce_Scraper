@@ -1,21 +1,33 @@
-from pydantic import BaseModel
-from typing import Optional
+
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 
-class SizeVariant(BaseModel):
+class ProductModel(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+    )
+
+
+class SizeVariant(ProductModel):
     size: str
-    pid: str
+    pid: str | None = None
     available: bool
-    price: Optional[float] = None
+    price: Decimal | None = None
 
 
-class ColorVariant(BaseModel):
+class ColorVariant(ProductModel):
     color: str
-    pid: str
-    sizes: list[SizeVariant]
+    pid: str | None = None
+    sizes: list[SizeVariant] = Field(default_factory=list)
 
 
-class ProductResponse(BaseModel):
+class ProductResponse(ProductModel):
     title: str
-    brand: Optional[str] = None
-    colors: list[ColorVariant]
+    brand: str | None = None
+    image_url: str | None = None
+    current_price: Decimal | None = None
+    colors: list[ColorVariant] = Field(default_factory=list)
