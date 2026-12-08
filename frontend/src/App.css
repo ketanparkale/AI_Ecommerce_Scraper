@@ -1,0 +1,16 @@
+.app {
+  min-height: 100vh;
+  padding: 60px;
+  background: #f8f9fc;
+  color: #172033;
+  font-family: Arial, sans-serif;
+}
+
+.app button {
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 10px;
+  background: #5856d6;
+  color: white;
+  cursor: pointer;
+}
