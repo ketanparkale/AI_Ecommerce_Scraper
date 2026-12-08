@@ -1,4 +1,3 @@
-
 using Microsoft.EntityFrameworkCore;
 using ProductIntelligence.Core.Products.Entities;
 using ProductIntelligence.Core.Products.Interfaces;
@@ -15,32 +14,36 @@ public class ProductRepository : IProductRepository
         _context = context;
     }
 
-    public async Task<Product?> GetByIdAsync(
+    public Task<Product?> GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default)
     {
-        return await _context.Products
-            .FirstOrDefaultAsync(
-                p => p.Id == id,
-                cancellationToken);
+        return _context.Products.FirstOrDefaultAsync(
+            product => product.Id == id,
+            cancellationToken);
     }
 
-    public async Task<Product?> GetByUrlAsync(
+    public Task<Product?> GetByUrlAsync(
         string productUrl,
         CancellationToken cancellationToken = default)
     {
-        return await _context.Products
-            .FirstOrDefaultAsync(
-                p => p.ProductUrl == productUrl,
-                cancellationToken);
+        return _context.Products.FirstOrDefaultAsync(
+            product => product.ProductUrl == productUrl,
+            cancellationToken);
     }
 
     public async Task AddAsync(
         Product product,
         CancellationToken cancellationToken = default)
     {
-        await _context.Products.AddAsync(
-            product,
-            cancellationToken);
+        await _context.Products.AddAsync(product, cancellationToken);
+    }
+
+    public Task UpdateAsync(
+        Product product,
+        CancellationToken cancellationToken = default)
+    {
+        _context.Products.Update(product);
+        return Task.CompletedTask;
     }
 }

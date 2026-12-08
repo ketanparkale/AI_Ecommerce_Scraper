@@ -14,13 +14,14 @@ namespace ProductIntelligence.Infrastructure.Repositories
             _context = context;
         }
 
+        
         public async Task<List<Guid>> GetDistinctActiveProductIdsAsync(
             CancellationToken cancellationToken = default)
         {
             return await _context.ProductWatches
                 .AsNoTracking()
                 .Where(watch => watch.IsActive)
-                .Select(watch => watch.ProductVariant.ProductId)
+                .Select(watch => watch.ProductId)
                 .Distinct()
                 .ToListAsync(cancellationToken);
         }
@@ -30,10 +31,24 @@ namespace ProductIntelligence.Infrastructure.Repositories
             CancellationToken cancellationToken = default)
         {
             return await _context.ProductWatches
+                .Include(watch => watch.Product)
                 .Include(watch => watch.ProductVariant)
                 .Where(watch =>
                     watch.IsActive &&
-                    watch.ProductVariant.ProductId == productId)
+                    watch.ProductId == productId)
+                .ToListAsync(cancellationToken);
+        }
+
+        public async Task<List<ProductWatch>> GetByUserIdAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.ProductWatches
+                .AsNoTracking()
+                .Include(watch => watch.Product)
+                .Include(watch => watch.ProductVariant)
+                .Where(watch => watch.UserId == userId)
+                .OrderByDescending(watch => watch.CreatedAtUtc)
                 .ToListAsync(cancellationToken);
         }
 
@@ -46,17 +61,6 @@ namespace ProductIntelligence.Infrastructure.Repositories
                 cancellationToken);
         }
 
-        public async Task<List<ProductWatch>> GetByUserIdAsync(
-            Guid userId,
-            CancellationToken cancellationToken = default)
-        {
-            return await _context.ProductWatches
-                .AsNoTracking()
-                .Include(watch => watch.ProductVariant)
-                .Where(watch => watch.UserId == userId)
-                .OrderByDescending(watch => watch.CreatedAtUtc)
-                .ToListAsync(cancellationToken);
-        }
 
         public async Task<ProductWatch?> GetByIdForUserAsync(
             Guid watchId,

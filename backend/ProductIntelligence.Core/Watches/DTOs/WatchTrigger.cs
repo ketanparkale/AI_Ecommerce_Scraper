@@ -1,3 +1,4 @@
+
 namespace ProductIntelligence.Core.Watches.DTOs;
 
 public enum WatchTriggerType
@@ -9,7 +10,7 @@ public enum WatchTriggerType
 public record WatchTrigger(
     Guid WatchId,
     Guid UserId,
-    Guid ProductVariantId,
+    Guid? ProductVariantId,
     WatchTriggerType Type,
     decimal? CurrentPrice
 );

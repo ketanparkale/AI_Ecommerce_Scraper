@@ -54,12 +54,19 @@ public class ProductResolutionService
                 product,
                 cancellationToken);
         }
-        else if (!string.Equals(
-            product.Title,
-            scrapedProduct.Title,
-            StringComparison.Ordinal))
+        else if (
+            !string.Equals(
+                product.Title,
+                scrapedProduct.Title,
+                StringComparison.Ordinal)
+            || !string.Equals(
+                product.ImageUrl,
+                scrapedProduct.ImageUrl,
+                StringComparison.Ordinal))
         {
-            product.UpdateDetails(scrapedProduct.Title);
+            product.UpdateDetails(
+                scrapedProduct.Title,
+                scrapedProduct.ImageUrl);
         }
 
         await _monitoringService.ProcessScrapedProductAsync(

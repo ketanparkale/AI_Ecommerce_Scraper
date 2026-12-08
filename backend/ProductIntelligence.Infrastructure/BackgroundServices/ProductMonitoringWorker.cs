@@ -12,7 +12,7 @@ public class ProductMonitoringWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ProductMonitoringWorker> _logger;
 
-    private readonly TimeSpan _interval = TimeSpan.FromMinutes(30);
+    private readonly TimeSpan _interval = TimeSpan.FromMinutes(5);
 
     public ProductMonitoringWorker(
         IServiceScopeFactory scopeFactory,

@@ -37,7 +37,7 @@ public class ApplicationDbContext
     public DbSet<ProductPriceHistory> ProductPriceHistories
     => Set<ProductPriceHistory>();
 
-    
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -66,6 +66,10 @@ public class ApplicationDbContext
 
             entity.HasIndex(p => p.ProductUrl)
                 .IsUnique();
+
+            entity.Property(p => p.CurrentPrice).HasPrecision(18, 2);
+            entity.Property(p => p.MinPrice).HasPrecision(18, 2);
+            entity.Property(p => p.MaxPrice).HasPrecision(18, 2);
         });
 
         // ProductVariant configuration
@@ -92,7 +96,7 @@ public class ApplicationDbContext
             entity.Property(v => v.MaxPrice)
                 .HasPrecision(18, 2);
 
-            entity.HasOne<Product>()
+            entity.HasOne(v => v.Product)
                 .WithMany()
                 .HasForeignKey(v => v.ProductId)
                 .OnDelete(DeleteBehavior.Cascade);
@@ -144,14 +148,20 @@ public class ApplicationDbContext
             entity.Property(w => w.TargetPrice)
                 .HasPrecision(18, 2);
 
+            entity.HasOne(w => w.Product)
+                .WithMany()
+                .HasForeignKey(w => w.ProductId)
+                .OnDelete(DeleteBehavior.NoAction);
+
             entity.HasOne(w => w.ProductVariant)
                 .WithMany()
                 .HasForeignKey(w => w.ProductVariantId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(w => new
             {
-                w.ProductVariantId,
+                w.ProductId,
                 w.IsActive
             });
 
@@ -234,6 +244,39 @@ public class ApplicationDbContext
             entity.Property(v => v.Price)
                 .HasPrecision(18, 2);
         });
+
+
+        // RefreshToken configuration
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.ToTable("RefreshTokens");
+
+            entity.HasKey(rt => rt.Id);
+
+            entity.Property(rt => rt.TokenHash)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(rt => rt.ReplacedByTokenHash)
+                .HasMaxLength(64);
+
+            entity.HasOne(rt => rt.User)
+                .WithMany()
+                .HasForeignKey(rt => rt.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // A token hash must be unique.
+            entity.HasIndex(rt => rt.TokenHash)
+                .IsUnique();
+
+            // Useful for retrieving a user's sessions.
+            entity.HasIndex(rt => new
+            {
+                rt.UserId,
+                rt.ExpiresAtUtc
+            });
+        });
+
     }
 
 }

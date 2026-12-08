@@ -10,6 +10,7 @@ public class ProductVariant
     public string Color { get; private set; } = string.Empty;
 
     public string Size { get; private set; } = string.Empty;
+    public Product Product { get; private set; } = null!;
 
     public string? ColorExternalId { get; private set; }
 

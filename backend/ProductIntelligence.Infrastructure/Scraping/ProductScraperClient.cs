@@ -15,10 +15,28 @@ public class ProductScraperClient : IProductScraperClient
 
     public async Task<ScrapedProductDto> ScrapeProductAsync(
         string productUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? variantPids = null)
     {
-        var response = await _httpClient.GetAsync(
-            $"scrape/product?product_url={Uri.EscapeDataString(productUrl)}",
+        var query = new List<string>
+        {
+            $"product_url={Uri.EscapeDataString(productUrl)}"
+        };
+
+        if (variantPids is { Count: > 0 })
+        {
+            query.AddRange(
+                variantPids
+                    .Where(pid => !string.IsNullOrWhiteSpace(pid))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(pid => $"variant_pids={Uri.EscapeDataString(pid)}")
+            );
+        }
+
+        var requestUrl = $"scrape/product?{string.Join("&", query)}";
+
+        using var response = await _httpClient.GetAsync(
+            requestUrl,
             cancellationToken
         );
 

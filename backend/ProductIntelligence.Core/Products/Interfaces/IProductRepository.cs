@@ -16,4 +16,8 @@ public interface IProductRepository
     Task AddAsync(
         Product product,
         CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(
+        Product product,
+        CancellationToken cancellationToken = default);
 }

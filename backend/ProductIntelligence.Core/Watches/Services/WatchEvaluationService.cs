@@ -7,9 +7,7 @@ public class WatchEvaluationService
 {
     private readonly IProductWatchRepository _watchRepository;
 
-    public WatchEvaluationService(
-        IProductWatchRepository watchRepository
-        )
+    public WatchEvaluationService(IProductWatchRepository watchRepository)
     {
         _watchRepository = watchRepository;
     }
@@ -20,60 +18,74 @@ public class WatchEvaluationService
     {
         var watches = await _watchRepository.GetActiveByProductIdAsync(
             productId,
-            cancellationToken
-        );
+            cancellationToken);
 
         var triggers = new List<WatchTrigger>();
 
         foreach (var watch in watches)
         {
-            var variant = watch.ProductVariant;
-            bool watchGeneratedNotification = false;
-            // Evaluate price only when a price is available.
-            if (variant.CurrentPrice.HasValue)
+            var generatedNotification = false;
+
+            if (watch.ProductVariantId.HasValue)
             {
-                bool shouldNotifyPrice =
-                    watch.ShouldNotifyPrice(variant.CurrentPrice.Value);
+                // A variant-level watch must have its navigation loaded.
+                var variant = watch.ProductVariant
+                    ?? throw new InvalidOperationException(
+                        $"Product variant {watch.ProductVariantId} was not loaded " +
+                        $"for watch {watch.Id}.");
 
-                if (shouldNotifyPrice)
-                {   
-                    watchGeneratedNotification = false;
-
+                if (watch.MonitorPrice &&
+                    variant.CurrentPrice.HasValue &&
+                    watch.ShouldNotifyPrice(variant.CurrentPrice.Value))
+                {
                     triggers.Add(new WatchTrigger(
                         watch.Id,
                         watch.UserId,
                         watch.ProductVariantId,
                         WatchTriggerType.Price,
-                        variant.CurrentPrice
-                    ));
+                        variant.CurrentPrice));
+
+                    generatedNotification = true;
+                }
+
+                if (watch.MonitorAvailability &&
+                    watch.ShouldNotifyAvailability(variant.IsAvailable))
+                {
+                    triggers.Add(new WatchTrigger(
+                        watch.Id,
+                        watch.UserId,
+                        watch.ProductVariantId,
+                        WatchTriggerType.Availability,
+                        variant.CurrentPrice));
+
+                    generatedNotification = true;
+                }
+            }
+            else
+            {
+                // Product-level watches have no associated variant.
+                var currentPrice = watch.Product.CurrentPrice;
+
+                if (watch.MonitorPrice &&
+                    currentPrice.HasValue &&
+                    watch.ShouldNotifyPrice(currentPrice.Value))
+                {
+                    triggers.Add(new WatchTrigger(
+                        watch.Id,
+                        watch.UserId,
+                        null,
+                        WatchTriggerType.Price,
+                        currentPrice));
+
+                    generatedNotification = true;
                 }
             }
 
-            // Evaluate availability independently.
-            bool shouldNotifyAvailability =
-                watch.ShouldNotifyAvailability(variant.IsAvailable);
-
-            if (shouldNotifyAvailability)
-            {
-                watchGeneratedNotification = false;
-
-                triggers.Add(new WatchTrigger(
-                    watch.Id,
-                    watch.UserId,
-                    watch.ProductVariantId,
-                    WatchTriggerType.Availability,
-                    variant.CurrentPrice
-                ));
-            }
-            
-            if (watchGeneratedNotification)
-            {
+            if (generatedNotification)
                 watch.MarkNotified();
-            }
 
             watch.MarkChecked();
         }
-
 
         return triggers;
     }

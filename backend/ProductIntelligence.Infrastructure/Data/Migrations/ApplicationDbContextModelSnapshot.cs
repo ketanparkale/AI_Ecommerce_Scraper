@@ -202,9 +202,27 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("CurrentPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("ExternalProductId")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ImageUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("LastPriceUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("MinPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("Platform")
                         .IsRequired()
@@ -396,7 +414,10 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
                     b.Property<bool>("PriceConditionMet")
                         .HasColumnType("bit");
 
-                    b.Property<Guid>("ProductVariantId")
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ProductVariantId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal?>("TargetPrice")
@@ -408,7 +429,9 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProductVariantId", "IsActive");
+                    b.HasIndex("ProductVariantId");
+
+                    b.HasIndex("ProductId", "IsActive");
 
                     b.HasIndex("UserId", "IsActive");
 
@@ -482,6 +505,43 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
+                });
+
+            modelBuilder.Entity("ProductIntelligence.Infrastructure.Identity.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReplacedByTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ExpiresAtUtc");
+
+                    b.ToTable("RefreshTokens", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -566,11 +626,13 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("ProductIntelligence.Core.Products.Entities.ProductVariant", b =>
                 {
-                    b.HasOne("ProductIntelligence.Core.Products.Entities.Product", null)
+                    b.HasOne("ProductIntelligence.Core.Products.Entities.Product", "Product")
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("ProductIntelligence.Core.Products.Entities.ProductVariantSnapshot", b =>
@@ -586,13 +648,31 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("ProductIntelligence.Core.Watches.Entities.ProductWatch", b =>
                 {
+                    b.HasOne("ProductIntelligence.Core.Products.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("ProductIntelligence.Core.Products.Entities.ProductVariant", "ProductVariant")
                         .WithMany()
                         .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Product");
+
+                    b.Navigation("ProductVariant");
+                });
+
+            modelBuilder.Entity("ProductIntelligence.Infrastructure.Identity.RefreshToken", b =>
+                {
+                    b.HasOne("ProductIntelligence.Infrastructure.Identity.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("ProductVariant");
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ProductIntelligence.Core.Products.Entities.ProductSnapshot", b =>

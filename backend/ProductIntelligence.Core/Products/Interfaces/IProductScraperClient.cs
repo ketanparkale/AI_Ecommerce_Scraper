@@ -6,6 +6,7 @@ public interface IProductScraperClient
 {
     Task<ScrapedProductDto> ScrapeProductAsync(
         string productUrl,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? variantPids = null
     );
 }
