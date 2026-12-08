@@ -11,6 +11,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.rag.redis_review_store import ensure_review_index
 from app.database.redis_client import connect_redis, close_redis, get_redis
+from fastapi.middleware.cors import CORSMiddleware
 from app.models.api_models import (
     AgentRequest,
     AgentResponse,
@@ -44,6 +45,14 @@ app = FastAPI(
     description="AI-powered ecommerce assistant",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 

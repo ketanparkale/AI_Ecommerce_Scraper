@@ -1,3 +1,4 @@
+
 import logging
 from typing import Any
 from uuid import UUID
@@ -8,9 +9,8 @@ from app.config.settings import settings
 from app.models.monitoring_models import (
     CreateWatchRequest,
     CreateWatchResponse,
-    ResolveProductRequest,
-    ResolvedProductResponse,
 )
+from decimal import Decimal
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +48,7 @@ class MonitoringClient:
         }
 
         verify: bool | str = (
-            settings.product_intelligence_api_ca_bundle
-            or True
+            settings.product_intelligence_api_ca_bundle or True
         )
 
         try:
@@ -109,34 +108,24 @@ class MonitoringClient:
                 "Could not connect to the monitoring API."
             ) from exc
 
-    async def resolve_product(
-        self,
-        product_url: str,
-    ) -> ResolvedProductResponse:
-        response = await self._request(
-            "POST",
-            "api/Products/resolve",
-            json=ResolveProductRequest(
-                product_url=product_url,
-            ).model_dump(
-                by_alias=True,
-                exclude_none=True,
-            ),
-        )
-
-        return ResolvedProductResponse.model_validate(response)
-
     async def create_watch(
         self,
         request: CreateWatchRequest,
     ) -> CreateWatchResponse:
+        payload = request.model_dump(
+            by_alias=True,
+            exclude_none=True,
+        )
+
+        # Convert Decimal to a JSON-compatible numeric value.
+        target_price = payload.get("targetPrice")
+        if isinstance(target_price, Decimal):
+            payload["targetPrice"] = float(target_price)
+
         response = await self._request(
             "POST",
             "api/ProductWatches",
-            json=request.model_dump(
-                by_alias=True,
-                exclude_none=True,
-            ),
+            json=payload,
         )
 
         return CreateWatchResponse.model_validate(response)

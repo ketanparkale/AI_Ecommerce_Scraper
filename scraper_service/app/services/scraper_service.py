@@ -1,16 +1,14 @@
 import asyncio
-
-from fastapi import HTTPException
 from typing import TypeVar, Generic
 
 import httpx
+from fastapi import HTTPException
 
 from app.scraper.base_scraper import BaseScraper
 
 T = TypeVar("T")
 
 RETRYABLE = (httpx.TransportError, httpx.TimeoutException, TimeoutError)
-# retry only if isinstance(exc, RETRYABLE); otherwise raise immediately
 
 
 class ScraperService(Generic[T]):
@@ -21,26 +19,30 @@ class ScraperService(Generic[T]):
     async def scrape(
         self,
         url: str,
-        attempts: int = 3
+        attempts: int = 3,
+        **kwargs,
     ) -> T:
+        last_error: Exception | None = None
 
-        last_err = None
-
-        for i in range(attempts):
-
+        for attempt in range(attempts):
             try:
+                # Product scraper accepts variant_pids.
+                # Review scraper continues receiving only the URL.
+                if kwargs:
+                    return await self.scraper.scrape(url, **kwargs)
+
                 return await self.scraper.scrape(url)
 
-            except Exception as e:
-                last_err = e
+            except Exception as exc:
+                last_error = exc
 
-                if not any(str(k) in str(e) for k in RETRYABLE):
+                if not isinstance(exc, RETRYABLE):
                     break
 
-                if i < attempts - 1:
-                    await asyncio.sleep(2 * (i + 1))
+                if attempt < attempts - 1:
+                    await asyncio.sleep(2 * (attempt + 1))
 
         raise HTTPException(
             status_code=502,
-            detail=f"Scrape failed after retries: {last_err}"
+            detail=f"Scrape failed after retries: {last_error}",
         )

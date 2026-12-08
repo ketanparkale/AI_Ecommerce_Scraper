@@ -1,26 +1,33 @@
+from urllib.parse import (
+    parse_qs,
+    urlencode,
+    urlparse,
+    urlunparse,
+)
+
 from app.models.product_response import (
     ProductResponse,
     ColorVariant,
-    SizeVariant
+    SizeVariant,
 )
 from app.scraper.base_scraper import BaseScraper
 from app.browser.brightdata_browser import BrightDataBrowser
-from urllib.parse import urlparse, parse_qs
 
 
 PRICE_JS = r"""
 () => {
-    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    for (const script of document.querySelectorAll(
+        'script[type="application/ld+json"]'
+    )) {
         try {
-            let data = JSON.parse(s.textContent);
-
+            let data = JSON.parse(script.textContent);
             data = Array.isArray(data) ? data : [data];
 
-            for (const d of data) {
+            for (const item of data) {
                 const offers =
-                    d.offers ||
-                    (d['@graph'] || [])
-                        .map(g => g.offers)
+                    item.offers ||
+                    (item['@graph'] || [])
+                        .map(node => node.offers)
                         .find(Boolean);
 
                 const offer = Array.isArray(offers)
@@ -31,13 +38,11 @@ PRICE_JS = r"""
                     return Number(offer.price);
                 }
             }
-
-        } catch (e) {
-            // Ignore invalid JSON-LD blocks
+        } catch {
+            // Ignore invalid JSON-LD.
         }
     }
 
-    // Fallback: find a visible ₹ price in the page
     const element = [...document.querySelectorAll('div')].find(
         element =>
             element.children.length === 0 &&
@@ -54,90 +59,117 @@ PRICE_JS = r"""
 SIZES_JS = r"""
 () => {
     return [
-        ...document.querySelectorAll(
-            'a[href*="swatchAttr=size"]'
-        )
-    ].map(a => {
+        ...document.querySelectorAll('a[href*="swatchAttr=size"]')
+    ].map(anchor => {
+        const box = anchor.firstElementChild;
+        const boxStyle = box ? getComputedStyle(box) : null;
+        const label = anchor.querySelector('div');
 
-        const box = a.firstElementChild;
-        const boxStyle = box
-            ? getComputedStyle(box)
-            : null;
-
-        const labelElement = a.querySelector('div');
-
-        const line = a.querySelector(
+        const line = anchor.querySelector(
             'div[style*="height: 1px"]'
         );
-
-        const lineStyle = line
-            ? getComputedStyle(line)
-            : null;
+        const lineStyle = line ? getComputedStyle(line) : null;
 
         return {
-            size: labelElement?.innerText.trim() || null,
+            size: label?.innerText.trim() || null,
 
             pid: new URL(
-                a.href,
+                anchor.href,
                 location.origin
             ).searchParams.get('pid'),
 
-            textColor:
-                labelElement
-                    ? getComputedStyle(labelElement).color
-                    : null,
+            textColor: label
+                ? getComputedStyle(label).color
+                : null,
 
-            opacity:
-                boxStyle
-                    ? boxStyle.opacity
-                    : null,
+            opacity: boxStyle ? boxStyle.opacity : null,
 
-            lineColor:
-                lineStyle
-                    ? lineStyle.borderColor
-                    : null,
+            lineColor: lineStyle
+                ? lineStyle.borderColor
+                : null,
 
-            lineBg:
-                lineStyle
-                    ? lineStyle.backgroundColor
-                    : null
+            lineBg: lineStyle
+                ? lineStyle.backgroundColor
+                : null
         };
     });
 }
 """
 
 
-def looks_unavailable(size: dict) -> bool:
+IMAGE_JS = r"""
+() => {
+    const selectors = [
+        'img._396cs4',
+        'img._2r_T1I',
+        'img[src*="rukminim"]',
+        'img[fetchpriority="high"]'
+    ];
 
+    for (const selector of selectors) {
+        for (const img of document.querySelectorAll(selector)) {
+            const imageUrl =
+                img.getAttribute('src') ||
+                img.getAttribute('data-src');
+
+            if (imageUrl && imageUrl.startsWith('http')) {
+                return imageUrl;
+            }
+        }
+    }
+
+    const image = [...document.querySelectorAll('img')].find(
+        img =>
+            img.naturalWidth > 200 &&
+            img.naturalHeight > 200 &&
+            img.src.includes('rukminim')
+    );
+
+    return image?.src || null;
+}
+"""
+
+
+def looks_unavailable(size: dict) -> bool:
     def visible(color: str | None) -> bool:
-        return (
-            color is not None
-            and color not in (
-                "rgba(0, 0, 0, 0)",
-                "transparent"
-            )
+        return color is not None and color not in (
+            "rgba(0, 0, 0, 0)",
+            "transparent",
         )
 
-    if visible(size["lineColor"]):
+    if visible(size.get("lineColor")):
         return True
 
-    if visible(size["lineBg"]):
+    if visible(size.get("lineBg")):
         return True
 
-    if size["opacity"] is not None:
+    opacity = size.get("opacity")
+
+    if opacity is not None:
         try:
-            if float(size["opacity"]) < 1:
+            if float(opacity) < 1:
                 return True
-        except ValueError:
+        except (TypeError, ValueError):
             pass
 
-    if (
-        size["textColor"] is not None
-        and size["textColor"] != "rgb(51, 51, 51)"
-    ):
+    text_color = size.get("textColor")
+
+    if text_color is not None and text_color != "rgb(51, 51, 51)":
         return True
 
     return False
+
+
+def build_variant_url(product_url: str, variant_pid: str) -> str:
+    parsed = urlparse(product_url)
+    query = parse_qs(parsed.query)
+
+    # Replace the selected variant PID while preserving other parameters.
+    query["pid"] = [variant_pid]
+
+    return urlunparse(
+        parsed._replace(query=urlencode(query, doseq=True))
+    )
 
 
 
@@ -146,74 +178,134 @@ class FlipkartProductScraper(BaseScraper[ProductResponse]):
     def __init__(self, browser: BrightDataBrowser):
         self.browser = browser
 
-    async def scrape(self, url: str) -> ProductResponse:
-
+    async def scrape(
+        self,
+        url: str,
+        variant_pids: list[str] | None = None,
+    ) -> ProductResponse:
         await self.browser.connect()
 
         try:
-            raw = await self.scrape_product(url)
+            raw = await self.scrape_product(
+                url,
+                variant_pids=variant_pids,
+            )
 
             sizes = [
                 SizeVariant(
-                    size=s["size"],
-                    pid=s["pid"],
-                    available=s["available"],
-                    price=s["price"]
+                    size=item["size"],
+                    pid=item["pid"],
+                    available=item["available"],
+                    price=item["price"],
                 )
-                for s in raw["sizes"]
-                if s["size"] and s["pid"]
+                for item in raw["sizes"]
+                if item.get("size") and item.get("pid")
             ]
 
             return ProductResponse(
                 title=raw["title"],
                 brand=None,
+                image_url=raw["image_url"],
+                current_price=raw["current_price"],
                 colors=[
                     ColorVariant(
                         color="default",
                         pid=sizes[0].pid if sizes else "",
-                        sizes=sizes
+                        sizes=sizes,
                     )
-                ]
+                ] if sizes else [],
             )
 
         finally:
             await self.browser.close()
 
-    async def scrape_product(self, url: str) -> dict:
-
+    async def scrape_product(
+        self,
+        url: str,
+        variant_pids: list[str] | None = None,
+    ) -> dict:
         page = await self.browser.new_page()
 
         try:
+            # First load the original product page.
             await page.goto(
                 url,
                 wait_until="domcontentloaded",
-                timeout=90000
+                timeout=90000,
             )
 
-            await page.wait_for_selector(
-                'a[href*="swatchAttr=size"]',
-                timeout=30000
-            )
+            # Size options are optional.
+            try:
+                await page.wait_for_selector(
+                    'a[href*="swatchAttr=size"]',
+                    timeout=5000,
+                )
+            except Exception:
+                pass
 
             title = await page.title()
-            price = await page.evaluate(PRICE_JS)
-            sizes = await page.evaluate(SIZES_JS)
+            product_price = await page.evaluate(PRICE_JS)
+            raw_sizes = await page.evaluate(SIZES_JS)
+            image_url = await page.evaluate(IMAGE_JS)
 
             current_pid = parse_qs(
                 urlparse(url).query
             ).get("pid", [None])[0]
 
-            for s in sizes:
-                s["available"] = not looks_unavailable(s)
+            sizes = []
 
-                s["price"] = (
-                    price if s["pid"] == current_pid else None
+            for item in raw_sizes:
+                if not item.get("size") or not item.get("pid"):
+                    continue
+
+                item["available"] = not looks_unavailable(item)
+
+                # The original page's price belongs to its selected PID.
+                item["price"] = (
+                    product_price
+                    if item["pid"] == current_pid
+                    else None
                 )
+
+                sizes.append(item)
+
+            # Fetch prices only for the requested variants.
+            requested_pids = list(dict.fromkeys(
+                pid.strip()
+                for pid in (variant_pids or [])
+                if pid and pid.strip()
+            ))
+
+            variant_prices: dict[str, float | None] = {}
+
+            for pid in requested_pids:
+                if pid == current_pid:
+                    variant_prices[pid] = product_price
+                    continue
+
+                variant_url = build_variant_url(url, pid)
+
+                await page.goto(
+                    variant_url,
+                    wait_until="domcontentloaded",
+                    timeout=90000,
+                )
+
+                variant_prices[pid] = await page.evaluate(PRICE_JS)
+
+            # Attach the fetched prices to their matching sizes.
+            for item in sizes:
+                pid = item["pid"]
+
+                if pid in variant_prices:
+                    item["price"] = variant_prices[pid]
 
             return {
                 "url": url,
                 "title": title,
-                "sizes": sizes
+                "image_url": image_url,
+                "current_price": product_price,
+                "sizes": sizes,
             }
 
         finally:

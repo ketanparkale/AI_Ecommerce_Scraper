@@ -12,13 +12,18 @@ router = APIRouter(prefix="/scrape", tags=["scrape"])
 @router.get("/product", response_model=ProductResponse)
 async def scrape_product(
     product_url: str,
+    variant_pids: list[str] = Query(default=[]),
     scraper_service: ScraperService = Depends(get_product_scraper_service),
 ):
-    return await scraper_service.scrape(product_url)
+    return await scraper_service.scrape(
+        product_url,
+        variant_pids=variant_pids,
+    )
+
 
 @router.get("/reviews", response_model=ReviewResponse)
 async def scrape_reviews(
-    product_url : str,
-    scraper : FlipkartReviewScraper = Depends(get_review_scraper_service)
+    product_url: str,
+    scraper: FlipkartReviewScraper = Depends(get_review_scraper_service),
 ):
     return await scraper.scrape(product_url)

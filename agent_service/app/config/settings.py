@@ -5,7 +5,7 @@ class Settings(BaseSettings):
     scraper_service_url: str
     redis_url: str
 
-    product_intelligence_api_url: str = "https://localhost:7087"
+    product_intelligence_api_url: str = "http://localhost:5284"
     product_intelligence_api_timeout_seconds: float = 180.0
     product_intelligence_api_ca_bundle: str | None = None
 

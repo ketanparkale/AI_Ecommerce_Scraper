@@ -21,8 +21,8 @@ from app.tools.review_search_tool import create_review_search_tool
 from app.tools.monitoring_tools import (
     create_price_watch_tool,
     create_size_availability_watch_tool,
-    create_pause_watch_tool,
-    create_delete_watch_tool,
+    pause_watch_tool,
+    delete_watch_tool,
 )
 
 from app.agents.agent_graph import build_agent_graph
@@ -123,10 +123,10 @@ async def initialize_agent_graph():
         get_product_tool(),
         get_review_tool(),
         get_review_search_tool(),
-        create_price_watch_tool(),
-        create_size_availability_watch_tool(),
-        create_pause_watch_tool(),
-        create_delete_watch_tool(),
+        create_price_watch_tool(get_product_scraper_client()),
+        create_size_availability_watch_tool(get_product_scraper_client()),
+        pause_watch_tool(),
+        delete_watch_tool(),
     ]
 
     ttl_config = {

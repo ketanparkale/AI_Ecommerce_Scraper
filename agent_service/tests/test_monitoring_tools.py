@@ -1,3 +1,4 @@
+from app.clients.product_scraper_client import ProductScraperClient
 from app.tools.monitoring_tools import (
     create_price_watch_tool,
     create_size_availability_watch_tool,
@@ -7,8 +8,8 @@ from app.tools.monitoring_tools import (
 
 
 tools = [
-    create_price_watch_tool(),
-    create_size_availability_watch_tool(),
+    create_price_watch_tool(ProductScraperClient()),
+    create_size_availability_watch_tool(ProductScraperClient()),
     create_pause_watch_tool(),
     create_delete_watch_tool(),
 ]
