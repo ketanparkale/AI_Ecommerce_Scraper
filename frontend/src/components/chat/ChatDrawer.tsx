@@ -20,6 +20,7 @@ interface ChatDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   accessToken: string;
+  onChatResponse: () => void;
 }
 
 const INITIAL_MESSAGE: Message = {
@@ -106,6 +107,7 @@ export default function ChatDrawer({
   isOpen,
   onClose,
   accessToken,
+  onChatResponse,
 }: ChatDrawerProps) {
   const [messages, setMessages] = useState<Message[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState("");
@@ -126,7 +128,25 @@ export default function ChatDrawer({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  const handleNewChat = () => {
+    // Avoid resetting the conversation while a request is in progress.
+    if (loading) return;
+
+    setMessages([
+      {
+        ...INITIAL_MESSAGE,
+        id: crypto.randomUUID(),
+      },
+    ]);
+
+    // A null conversation ID tells the backend to create a new conversation.
+    setConversationId(null);
+
+    setInput("");
+    setError("");
+
+    inputRef.current?.focus();
+  };
 
   const handleSend = async () => {
     const message = input.trim();
@@ -170,6 +190,10 @@ export default function ChatDrawer({
           iterationLimitReached: response.iteration_limit_reached,
         },
       ]);
+
+      // Refresh the dashboard after the agent has completed its response.
+      // This also handles cases where the response created a watch.
+      onChatResponse();
     } catch (err) {
       setError(
         err instanceof Error
@@ -180,6 +204,8 @@ export default function ChatDrawer({
       setLoading(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -203,14 +229,27 @@ export default function ChatDrawer({
             </div>
           </div>
 
-          <button
-            className="chat-close"
-            onClick={onClose}
-            aria-label="Close chat"
-            type="button"
-          >
-            ×
-          </button>
+          <div className="chat-header-actions">
+            <button
+              className="chat-new-button"
+              onClick={handleNewChat}
+              disabled={loading}
+              type="button"
+              title="Start a new conversation"
+            >
+              <span aria-hidden="true">＋</span>
+              New Chat
+            </button>
+
+            <button
+              className="chat-close"
+              onClick={onClose}
+              aria-label="Close chat"
+              type="button"
+            >
+              ×
+            </button>
+          </div>
         </header>
 
         <div className="chat-messages" aria-live="polite">

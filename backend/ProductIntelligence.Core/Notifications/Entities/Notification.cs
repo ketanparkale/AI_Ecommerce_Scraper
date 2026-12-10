@@ -1,4 +1,5 @@
 using ProductIntelligence.Core.Notifications.Enums;
+using ProductIntelligence.Core.Watches.Entities;
 
 namespace ProductIntelligence.Core.Notifications.Entities;
 
@@ -9,6 +10,8 @@ public class Notification
     public Guid UserId { get; private set; }
 
     public Guid ProductWatchId { get; private set; }
+
+    public ProductWatch ProductWatch { get; private set; } = null!;
 
     public NotificationType Type { get; private set; }
 

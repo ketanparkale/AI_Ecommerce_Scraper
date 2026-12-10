@@ -190,7 +190,7 @@ public class ApplicationDbContext
                 .IsRequired()
                 .HasMaxLength(1000);
 
-            entity.HasOne<ProductWatch>()
+            entity.HasOne(n => n.ProductWatch)
                 .WithMany()
                 .HasForeignKey(n => n.ProductWatchId)
                 .OnDelete(DeleteBehavior.Cascade);

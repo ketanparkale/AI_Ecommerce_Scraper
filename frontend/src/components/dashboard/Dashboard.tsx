@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import ChatDrawer from "../chat/ChatDrawer";
+import NotificationPanel from "../notifications/NotificationPanel";
 import type { AuthenticatedUser } from "../../services/authService";
 import {
   deleteWatch,
@@ -9,6 +10,13 @@ import {
   resumeWatch,
   type ProductWatch,
 } from "../../services/watchService";
+import {
+  getNotifications,
+  markNotificationAsRead,
+  deleteNotification,
+  type AppNotification,
+} from "../../services/notificationService";
+
 import "./Dashboard.css";
 
 interface DashboardProps {
@@ -20,10 +28,7 @@ interface DashboardProps {
 const POLLING_INTERVAL = 30_000;
 
 function formatPrice(price: number | null | undefined): string {
-  if (price == null) {
-    return "—";
-  }
-
+  if (price == null) return "—";
   return `₹${price.toLocaleString("en-IN")}`;
 }
 
@@ -41,7 +46,7 @@ function getCondition(watch: ProductWatch): string {
   if (watch.monitorAvailability) {
     const variant = [
       watch.size ? `Size ${watch.size}` : null,
-      watch.color ? watch.color : null,
+      watch.color || null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -60,20 +65,38 @@ export default function Dashboard({
   onLogout,
 }: DashboardProps) {
   const pollingInProgress = useRef(false);
+  const refreshRequested = useRef(false);
 
   const [chatOpen, setChatOpen] = useState(false);
   const [watches, setWatches] = useState<ProductWatch[]>([]);
   const [activeNav, setActiveNav] = useState("Dashboard");
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [processingWatchId, setProcessingWatchId] =
     useState<string | null>(null);
 
-  // Fetch watches from the backend.
+  // Notification state
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationError, setNotificationError] = useState("");
+  const [updatingNotificationId, setUpdatingNotificationId] =
+    useState<string | null>(null);
+  const [deletingNotificationId, setDeletingNotificationId] =
+  useState<string | null>(null);
+
+  // Load watches. If another refresh is requested during an active
+  // request, queue one additional fetch instead of dropping it.
   const loadWatches = useCallback(
     async (showLoading = false): Promise<void> => {
-      if (!accessToken || pollingInProgress.current) {
+      if (!accessToken) {
+        setLoading(false);
+        return;
+      }
+
+      if (pollingInProgress.current) {
+        refreshRequested.current = true;
         return;
       }
 
@@ -84,10 +107,13 @@ export default function Dashboard({
       }
 
       try {
-        const data = await getWatches(accessToken);
+        do {
+          refreshRequested.current = false;
 
-        setWatches(data);
-        setError("");
+          const data = await getWatches(accessToken);
+          setWatches(data);
+          setError("");
+        } while (refreshRequested.current);
       } catch (err) {
         console.error("Failed to load watches:", err);
         setError("Unable to load your watches. Please try again.");
@@ -102,7 +128,26 @@ export default function Dashboard({
     [accessToken]
   );
 
-  // Automatically refresh watches every 30 seconds.
+  // Fetch notifications from the backend.
+  const loadNotifications = useCallback(async (): Promise<void> => {
+    if (!accessToken) {
+      setNotificationsLoading(false);
+      return;
+    }
+
+    try {
+      const data = await getNotifications(accessToken);
+      setNotifications(data);
+      setNotificationError("");
+    } catch (err) {
+      console.error("Failed to load notifications:", err);
+      setNotificationError("Unable to load notifications.");
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [accessToken]);
+
+  // Initial watch load and periodic refresh.
   useEffect(() => {
     if (!accessToken) {
       setLoading(false);
@@ -113,9 +158,7 @@ export default function Dashboard({
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     const poll = async (showLoading = false): Promise<void> => {
-      if (cancelled) {
-        return;
-      }
+      if (cancelled) return;
 
       await loadWatches(showLoading);
 
@@ -137,6 +180,23 @@ export default function Dashboard({
     };
   }, [accessToken, loadWatches]);
 
+  // Initial notification load and periodic refresh.
+  useEffect(() => {
+    if (!accessToken) {
+      setNotificationsLoading(false);
+      return;
+    }
+
+    void loadNotifications();
+
+    const intervalId = setInterval(() => {
+      void loadNotifications();
+    }, POLLING_INTERVAL);
+
+    return () => clearInterval(intervalId);
+  }, [accessToken, loadNotifications]);
+
+  // Pause or resume a watch.
   const handleToggleWatch = async (watch: ProductWatch) => {
     setProcessingWatchId(watch.id);
     setActionError("");
@@ -158,14 +218,13 @@ export default function Dashboard({
     }
   };
 
+  // Delete a watch.
   const handleDeleteWatch = async (id: string) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this watch?"
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     setProcessingWatchId(id);
     setActionError("");
@@ -182,79 +241,117 @@ export default function Dashboard({
     }
   };
 
+  // Mark a notification as read.
+  const handleMarkNotificationAsRead = async (
+    notification: AppNotification
+  ): Promise<void> => {
+    if (notification.isRead || updatingNotificationId) return;
+
+    setUpdatingNotificationId(notification.id);
+
+    try {
+      await markNotificationAsRead(notification.id, accessToken);
+
+      setNotifications((current) =>
+        current.map((item) =>
+          item.id === notification.id
+            ? { ...item, isRead: true }
+            : item
+        )
+      );
+
+      setNotificationError("");
+    } catch (err) {
+      console.error("Failed to update notification:", err);
+      setNotificationError("Unable to update notification.");
+    } finally {
+      setUpdatingNotificationId(null);
+    }
+  };
+
+
+  const handleDeleteNotification = async (
+    notification: AppNotification
+  ): Promise<void> => {
+    if (deletingNotificationId !== null) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this notification?"
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setDeletingNotificationId(notification.id);
+    setNotificationError("");
+
+    try {
+      await deleteNotification(notification.id, accessToken);
+
+      // Update the UI only after the API confirms successful deletion.
+      setNotifications((current) =>
+        current.filter((item) => item.id !== notification.id)
+      );
+    } catch (error) {
+      console.error("Failed to delete notification:", error);
+
+      setNotificationError(
+        "Unable to delete notification. Please try again."
+      );
+    } finally {
+      setDeletingNotificationId(null);
+    }
+  };
+
   const activeCount = watches.filter((watch) => watch.isActive).length;
   const pausedCount = watches.length - activeCount;
 
   return (
     <div className="dashboard-layout">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon">E</div>
-          <span>
-            Shop<span className="brand-highlight">Pilot</span>
-          </span>
-        </div>
-
-        <div className="sidebar-label">WORKSPACE</div>
-
-        <nav className="sidebar-nav">
-          {[
-            { name: "Dashboard", icon: "▦" },
-            { name: "My Watches", icon: "◎" },
-            { name: "Chat History", icon: "◷" },
-          ].map((item) => (
-            <button
-              key={item.name}
-              className={`nav-item ${
-                activeNav === item.name ? "selected" : ""
-              }`}
-              onClick={() => setActiveNav(item.name)}
-            >
-              <span>{item.icon}</span>
-              {item.name}
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="sidebar-label">ACCOUNT</div>
-
-          <button
-            className={`nav-item ${
-              activeNav === "Profile" ? "selected" : ""
-            }`}
-            onClick={() => setActiveNav("Profile")}
-          >
-            <span>♙</span>
-            Profile
-          </button>
-
-          <button className="nav-item logout-item" onClick={onLogout}>
-            <span>↪</span>
-            Logout
-          </button>
-
-          <div className="sidebar-help">
-            <div className="help-icon">✦</div>
-            <strong>Need help?</strong>
-            <p>Ask our AI assistant anything about shopping.</p>
-            <button onClick={() => setChatOpen(true)}>
-              Ask assistant →
-            </button>
-          </div>
-        </div>
-      </aside>
-
       <main className="dashboard-main">
         <header className="topbar">
-          <div className="breadcrumb">Workspace / {activeNav}</div>
+          <div className="topbar-left">
+            <div className="brand">
+              <div className="brand-icon">E</div>
+              <span>
+                Shop<span className="brand-highlight">Pilot</span>
+              </span>
+            </div>
+
+            <div className="breadcrumb">
+              Workspace / {activeNav}
+            </div>
+          </div>
 
           <div className="topbar-right">
+            <div className="profile-actions">
+              <button
+                className={`profile-button ${
+                  activeNav === "Profile" ? "selected" : ""
+                }`}
+                onClick={() => setActiveNav("Profile")}
+                type="button"
+              >
+                <span aria-hidden="true">♙</span>
+                Profile
+              </button>
+
+              <button
+                className="logout-button"
+                onClick={onLogout}
+                type="button"
+              >
+                <span aria-hidden="true">↪</span>
+                Logout
+              </button>
+            </div>
+
             <div className="profile-chip">
               <div className="profile-avatar">
-                {(currentUser.fullName || "U")
-                  .charAt(0)
-                  .toUpperCase()}
+                {(currentUser.fullName || "U").charAt(0).toUpperCase()}
               </div>
 
               <div className="profile-details">
@@ -284,54 +381,100 @@ export default function Dashboard({
             </div>
 
             <button
-              className="primary-button"
+              className="chat-cta"
               onClick={() => setChatOpen(true)}
+              aria-label="Start a conversation with the AI shopping assistant"
+              type="button"
             >
-              <span>✦</span> Start a Chat
+              <span className="chat-cta-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
+                  <path d="M8 12h.01M12 12h.01M16 12h.01" />
+                </svg>
+              </span>
+
+              <span className="chat-cta-text">
+                <strong>Start a Chat</strong>
+                <small>Ask your AI shopping assistant</small>
+              </span>
+
+              <span className="chat-cta-arrow" aria-hidden="true">
+                →
+              </span>
             </button>
           </section>
 
-          <section className="summary-grid">
-            <div className="summary-card">
-              <div className="summary-card-top">
-                <span>Total Watches</span>
-                <div className="summary-icon purple">◎</div>
-              </div>
-              <strong>{loading ? "—" : watches.length}</strong>
-              <small>All your tracked products</small>
-            </div>
+          {/* Notifications and watch statistics */}
+          <section className="dashboard-overview">
+            <NotificationPanel
+              notifications={notifications}
+              loading={notificationsLoading}
+              error={notificationError}
+              updatingNotificationId={updatingNotificationId}
+              deletingNotificationId={deletingNotificationId}
+              onRetry={loadNotifications}
+              onMarkAsRead={handleMarkNotificationAsRead}
+              onDelete={handleDeleteNotification}
+            />
 
-            <div className="summary-card">
-              <div className="summary-card-top">
-                <span>Active Watches</span>
-                <div className="summary-icon blue">✓</div>
+            <div className="overview-card watch-statistics-card">
+              <div className="overview-card-header">
+                <div>
+                  <h2>Watch Overview</h2>
+                  <p>Your product monitoring summary</p>
+                </div>
               </div>
-              <strong>{loading ? "—" : activeCount}</strong>
-              <small>Currently monitoring</small>
-            </div>
 
-            <div className="summary-card">
-              <div className="summary-card-top">
-                <span>Paused Watches</span>
-                <div className="summary-icon orange">Ⅱ</div>
+              <div className="watch-statistics">
+                <div className="watch-statistic">
+                  <div className="watch-statistic-icon purple">
+                    ◎
+                  </div>
+                  <span>Total Watches</span>
+                  <strong>{loading ? "—" : watches.length}</strong>
+                  <small>All tracked products</small>
+                </div>
+
+                <div className="watch-statistic">
+                  <div className="watch-statistic-icon blue">
+                    ✓
+                  </div>
+                  <span>Active Watches</span>
+                  <strong>{loading ? "—" : activeCount}</strong>
+                  <small>Currently monitoring</small>
+                </div>
+
+                <div className="watch-statistic">
+                  <div className="watch-statistic-icon orange">
+                    Ⅱ
+                  </div>
+                  <span>Paused Watches</span>
+                  <strong>{loading ? "—" : pausedCount}</strong>
+                  <small>Not currently monitoring</small>
+                </div>
               </div>
-              <strong>{loading ? "—" : pausedCount}</strong>
-              <small>Not currently monitoring</small>
             </div>
           </section>
 
+          {/* Watches table */}
           <section className="watches-section">
             <div className="section-heading">
               <div>
                 <h2>My Watches</h2>
-                <p>
-                  Keep an eye on the products that matter to you.
-                </p>
+                <p>Keep an eye on the products that matter to you.</p>
               </div>
 
               <button
                 className="secondary-button"
                 onClick={() => setChatOpen(true)}
+                type="button"
               >
                 + Create watch with AI
               </button>
@@ -340,16 +483,17 @@ export default function Dashboard({
             {error && (
               <div className="watch-error">
                 <p>{error}</p>
-                <button onClick={() => void loadWatches(true)}>
+                <button
+                  onClick={() => void loadWatches(true)}
+                  type="button"
+                >
                   Retry
                 </button>
               </div>
             )}
 
             {actionError && (
-              <div className="watch-error">
-                {actionError}
-              </div>
+              <div className="watch-error">{actionError}</div>
             )}
 
             <div className="watches-table-wrapper">
@@ -431,6 +575,7 @@ export default function Dashboard({
                               }
                               disabled={processingWatchId === watch.id}
                               onClick={() => void handleToggleWatch(watch)}
+                              type="button"
                             >
                               {processingWatchId === watch.id
                                 ? "…"
@@ -445,6 +590,7 @@ export default function Dashboard({
                               onClick={() =>
                                 void handleDeleteWatch(watch.id)
                               }
+                              type="button"
                             >
                               ×
                             </button>
@@ -463,12 +609,14 @@ export default function Dashboard({
               <button
                 onClick={() => void loadWatches(true)}
                 disabled={loading}
+                type="button"
               >
                 Refresh ↻
               </button>
             </div>
           </section>
 
+          {/* AI tip */}
           <section className="tip-card">
             <div className="tip-sparkle">✦</div>
 
@@ -480,7 +628,10 @@ export default function Dashboard({
               </p>
             </div>
 
-            <button onClick={() => setChatOpen(true)}>
+            <button
+              onClick={() => setChatOpen(true)}
+              type="button"
+            >
               Try it now →
             </button>
           </section>
@@ -491,6 +642,10 @@ export default function Dashboard({
         isOpen={chatOpen}
         onClose={() => setChatOpen(false)}
         accessToken={accessToken}
+        onChatResponse={() => {
+          void loadWatches();
+          void loadNotifications();
+        }}
       />
     </div>
   );

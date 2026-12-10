@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using ProductIntelligence.Core.Notifications.Entities;
 using ProductIntelligence.Core.Notifications.Interfaces;
@@ -37,7 +38,12 @@ public class NotificationRepository : INotificationRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Notifications
+            .AsNoTracking()
             .Where(n => n.UserId == userId)
+            .Include(n => n.ProductWatch)
+                .ThenInclude(w => w.Product)
+            .Include(n => n.ProductWatch)
+                .ThenInclude(w => w.ProductVariant)
             .OrderByDescending(n => n.CreatedAtUtc)
             .ToListAsync(cancellationToken);
     }
@@ -49,7 +55,13 @@ public class NotificationRepository : INotificationRepository
     {
         return await _context.Notifications
             .FirstOrDefaultAsync(
-                n => n.Id == notificationId && n.UserId == userId,
+                n => n.Id == notificationId &&
+                     n.UserId == userId,
                 cancellationToken);
+    }
+
+    public void Delete(Notification notification)
+    {
+        _context.Notifications.Remove(notification);
     }
 }

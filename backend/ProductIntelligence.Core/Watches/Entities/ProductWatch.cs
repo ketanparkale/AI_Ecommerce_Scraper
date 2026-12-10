@@ -25,6 +25,10 @@ public class ProductWatch
 
     public bool IsActive { get; private set; }
 
+    // True when a one-time watch condition has been satisfied.
+    // This distinguishes a triggered watch from a manually paused watch.
+    public bool IsTriggered { get; private set; }
+
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? LastCheckedAtUtc { get; private set; }
     public DateTime? LastNotifiedAtUtc { get; private set; }
@@ -71,6 +75,8 @@ public class ProductWatch
         MonitorAvailability = monitorAvailability;
 
         IsActive = true;
+        IsTriggered = false;
+
         CreatedAtUtc = DateTime.UtcNow;
     }
 
@@ -80,6 +86,9 @@ public class ProductWatch
             return false;
 
         bool conditionMet = currentPrice <= TargetPrice.Value;
+
+        // Notify only when the condition changes from false to true.
+        // This also handles the first monitoring check.
         bool shouldNotify = !PriceConditionMet && conditionMet;
 
         PriceConditionMet = conditionMet;
@@ -93,6 +102,9 @@ public class ProductWatch
             return false;
 
         bool conditionMet = isAvailable;
+
+        // Notify only when the variant becomes available.
+        // This also handles the first monitoring check.
         bool shouldNotify = !AvailabilityConditionMet && conditionMet;
 
         AvailabilityConditionMet = conditionMet;
@@ -105,18 +117,41 @@ public class ProductWatch
         LastCheckedAtUtc = DateTime.UtcNow;
     }
 
+    // Retained for compatibility with existing callers.
+    // This method records notification time but does not complete the watch.
     public void MarkNotified()
     {
         LastNotifiedAtUtc = DateTime.UtcNow;
     }
 
+    // Completes a one-time watch after its condition is satisfied.
+    public void MarkTriggered()
+    {
+        if (IsTriggered)
+            return;
+
+        IsTriggered = true;
+        IsActive = false;
+        LastNotifiedAtUtc = DateTime.UtcNow;
+    }
+
+    // Manually pause an active watch.
     public void Pause()
     {
+        if (IsTriggered)
+            return;
+
         IsActive = false;
     }
 
+    // Resume only watches that were manually paused.
+    // A triggered one-time watch cannot be resumed.
     public void Resume()
     {
+        if (IsTriggered)
+            throw new InvalidOperationException(
+                "A triggered watch cannot be resumed. Create a new watch instead.");
+
         IsActive = true;
     }
 }

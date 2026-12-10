@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,8 +13,7 @@ public class NotificationsController : ControllerBase
 {
     private readonly NotificationService _notificationService;
 
-    public NotificationsController(
-        NotificationService notificationService)
+    public NotificationsController(NotificationService notificationService)
     {
         _notificationService = notificationService;
     }
@@ -23,13 +23,17 @@ public class NotificationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(out var userId))
-            return Unauthorized(new { message = "Valid user identity is missing." });
+        {
+            return Unauthorized(new
+            {
+                message = "Valid user identity is missing."
+            });
+        }
 
         var notifications =
             await _notificationService.GetUserNotificationsAsync(
                 userId,
-                cancellationToken
-            );
+                cancellationToken);
 
         return Ok(notifications);
     }
@@ -40,16 +44,48 @@ public class NotificationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!TryGetUserId(out var userId))
-            return Unauthorized(new { message = "Valid user identity is missing." });
+        {
+            return Unauthorized(new
+            {
+                message = "Valid user identity is missing."
+            });
+        }
 
         var success = await _notificationService.MarkAsReadAsync(
             notificationId,
             userId,
-            cancellationToken
-        );
+            cancellationToken);
 
         if (!success)
+        {
             return NotFound("Notification not found.");
+        }
+
+        return NoContent();
+    }
+
+    [HttpDelete("{notificationId:guid}")]
+    public async Task<IActionResult> DeleteNotification(
+        Guid notificationId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized(new
+            {
+                message = "Valid user identity is missing."
+            });
+        }
+
+        var success = await _notificationService.DeleteNotificationAsync(
+            notificationId,
+            userId,
+            cancellationToken);
+
+        if (!success)
+        {
+            return NotFound("Notification not found.");
+        }
 
         return NoContent();
     }

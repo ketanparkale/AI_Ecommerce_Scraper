@@ -1,9 +1,10 @@
+
 using ProductIntelligence.Core.Common;
 using ProductIntelligence.Core.Notifications.Entities;
 using ProductIntelligence.Core.Notifications.Enums;
 using ProductIntelligence.Core.Notifications.Interfaces;
-using ProductIntelligence.Core.Watches.DTOs;
 using ProductIntelligence.Core.Notifications.DTOs;
+using ProductIntelligence.Core.Watches.DTOs;
 
 namespace ProductIntelligence.Core.Notifications.Services;
 
@@ -25,7 +26,9 @@ public class NotificationService
         CancellationToken cancellationToken = default)
     {
         if (triggers.Count == 0)
+        {
             return 0;
+        }
 
         var notifications = new List<Notification>();
 
@@ -40,15 +43,18 @@ public class NotificationService
                 case WatchTriggerType.Price:
                     type = NotificationType.PriceDrop;
                     title = "Price target reached";
+
                     message = trigger.CurrentPrice.HasValue
                         ? $"Your watched product's price has reached ₹{trigger.CurrentPrice.Value:N2}."
                         : "Your watched product has reached its target price.";
+
                     break;
 
                 case WatchTriggerType.Availability:
                     type = NotificationType.Availability;
                     title = "Product available";
                     message = "Your watched product variant is now available.";
+
                     break;
 
                 default:
@@ -63,14 +69,12 @@ public class NotificationService
                 trigger.WatchId,
                 type,
                 title,
-                message
-            ));
+                message));
         }
 
         await _notificationRepository.AddRangeAsync(
             notifications,
-            cancellationToken
-        );
+            cancellationToken);
 
         return notifications.Count;
     }
@@ -81,21 +85,39 @@ public class NotificationService
     {
         var notifications = await _notificationRepository.GetByUserIdAsync(
             userId,
-            cancellationToken
-        );
+            cancellationToken);
 
-        return notifications.Select(n => new NotificationResponseDto
+        return notifications.Select(n =>
         {
-            Id = n.Id,
-            Type = n.Type,
-            Title = n.Title,
-            Message = n.Message,
-            IsRead = n.IsRead,
-            CreatedAtUtc = n.CreatedAtUtc
+            var watch = n.ProductWatch;
+            var product = watch.Product;
+            var variant = watch.ProductVariant;
+
+            return new NotificationResponseDto
+            {
+                Id = n.Id,
+                Type = n.Type,
+                Title = n.Title,
+                Message = n.Message,
+                IsRead = n.IsRead,
+
+                CreatedAtUtc = new DateTimeOffset(
+                    DateTime.SpecifyKind(
+                        n.CreatedAtUtc,
+                        DateTimeKind.Utc)),
+
+                ProductId = product.Id,
+                ProductTitle = product.Title,
+                ProductImageUrl = product.ImageUrl,
+                ProductUrl = product.ProductUrl,
+
+                ProductVariantId = variant?.Id,
+                Size = variant?.Size,
+                Color = variant?.Color
+            };
         }).ToList();
     }
 
-    // Mark a notification as read
     public async Task<bool> MarkAsReadAsync(
         Guid notificationId,
         Guid userId,
@@ -104,16 +126,41 @@ public class NotificationService
         var notification = await _notificationRepository.GetByIdForUserAsync(
             notificationId,
             userId,
-            cancellationToken
-        );
+            cancellationToken);
 
         if (notification is null)
+        {
             return false;
+        }
 
         if (notification.IsRead)
+        {
             return true;
+        }
 
         notification.MarkAsRead();
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+
+    public async Task<bool> DeleteNotificationAsync(
+        Guid notificationId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var notification = await _notificationRepository.GetByIdForUserAsync(
+            notificationId,
+            userId,
+            cancellationToken);
+
+        if (notification is null)
+        {
+            return false;
+        }
+
+        _notificationRepository.Delete(notification);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

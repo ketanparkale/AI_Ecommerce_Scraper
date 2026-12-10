@@ -399,6 +399,9 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsTriggered")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime?>("LastCheckedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -597,11 +600,13 @@ namespace ProductIntelligence.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("ProductIntelligence.Core.Notifications.Entities.Notification", b =>
                 {
-                    b.HasOne("ProductIntelligence.Core.Watches.Entities.ProductWatch", null)
+                    b.HasOne("ProductIntelligence.Core.Watches.Entities.ProductWatch", "ProductWatch")
                         .WithMany()
                         .HasForeignKey("ProductWatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("ProductWatch");
                 });
 
             modelBuilder.Entity("ProductIntelligence.Core.Products.Entities.ProductPriceHistory", b =>

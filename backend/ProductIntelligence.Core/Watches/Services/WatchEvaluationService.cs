@@ -1,3 +1,4 @@
+
 using ProductIntelligence.Core.Products.Interfaces;
 using ProductIntelligence.Core.Watches.DTOs;
 
@@ -24,6 +25,10 @@ public class WatchEvaluationService
 
         foreach (var watch in watches)
         {
+            // Defensive check: the repository should return active watches only.
+            if (!watch.IsActive || watch.IsTriggered)
+                continue;
+
             var generatedNotification = false;
 
             if (watch.ProductVariantId.HasValue)
@@ -82,7 +87,10 @@ public class WatchEvaluationService
             }
 
             if (generatedNotification)
-                watch.MarkNotified();
+            {
+                // Stop future monitoring after the first successful trigger.
+                watch.MarkTriggered();
+            }
 
             watch.MarkChecked();
         }

@@ -20,4 +20,6 @@ public interface INotificationRepository
         Guid notificationId,
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    void Delete(Notification notification);
 }

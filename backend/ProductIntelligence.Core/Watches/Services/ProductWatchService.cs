@@ -3,7 +3,7 @@ using ProductIntelligence.Core.Products.Entities;
 using ProductIntelligence.Core.Products.Interfaces;
 using ProductIntelligence.Core.Watches.DTOs;
 using ProductIntelligence.Core.Watches.Entities;
-
+using ProductIntelligence.Core.Notifications.Services;
 namespace ProductIntelligence.Core.Watches.Services;
 
 public class ProductWatchService
@@ -13,16 +13,23 @@ public class ProductWatchService
     private readonly IProductVariantRepository _variantRepository;
     private readonly IUnitOfWork _unitOfWork;
 
+    private readonly WatchEvaluationService _watchEvaluationService;
+    private readonly NotificationService _notificationService;
+
     public ProductWatchService(
         IProductWatchRepository watchRepository,
         IProductRepository productRepository,
         IProductVariantRepository variantRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        WatchEvaluationService watchEvaluationService,
+        NotificationService notificationService)
     {
         _watchRepository = watchRepository;
         _productRepository = productRepository;
         _variantRepository = variantRepository;
         _unitOfWork = unitOfWork;
+        _watchEvaluationService = watchEvaluationService;
+        _notificationService = notificationService;
     }
 
     public async Task<Guid> CreateWatchAsync(
@@ -220,6 +227,7 @@ public class ProductWatchService
         }
 
         // A null variant ID means this is a product-level price watch.
+        // Create the watch.
         var watch = new ProductWatch(
             userId: userId,
             productId: product.Id,
@@ -229,6 +237,22 @@ public class ProductWatchService
             monitorAvailability: request.MonitorAvailability);
 
         await _watchRepository.AddAsync(watch, cancellationToken);
+
+        // First save: persist the product, variant and watch.
+        // The evaluation query must be able to retrieve the new watch.
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // Evaluate the newly created watch using the initial scraped observation.
+        var triggers = await _watchEvaluationService.EvaluateProductAsync(
+            product.Id,
+            cancellationToken);
+
+        // Create notifications for conditions already satisfied.
+        await _notificationService.CreateNotificationsAsync(
+            triggers,
+            cancellationToken);
+
+        // Second save: persist notification records and watch evaluation state.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return watch.Id;

@@ -1,0 +1,276 @@
+
+/* =========================================
+   Notification product details
+========================================= */
+
+.notification-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: 550px;
+  padding-right: 25px;
+}
+
+.notification-product {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.notification-product-image,
+.notification-product-image-placeholder {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.notification-product-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #777;
+  font-size: 10px;
+}
+
+.notification-product-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-product-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #29334a;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.notification-product-title:hover {
+  color: #6259e8;
+  text-decoration: underline;
+}
+
+.notification-price-message {
+  margin: 0;
+  color: #737e94;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.notification-price-message strong {
+  color: #29334a;
+  font-weight: 750;
+}
+
+
+/* =========================================
+   Notification item
+========================================= */
+
+.notification-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #eef0f5;
+  border-left: 3px solid transparent;
+  border-radius: 9px;
+  background: #fff;
+  text-align: left;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.notification-item > * {
+  min-width: 0;
+}
+
+.notification-item.unread {
+  border-color: #e4e0ff;
+  border-left-color: #6259e8;
+  background: #f3f1ff;
+}
+
+.notification-item:hover:not(:disabled) {
+  border-color: #dcd6ff;
+  background: #eeebff;
+}
+
+.notification-item:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.notification-unread-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #6259e8;
+  box-shadow: 0 0 0 3px rgba(98, 89, 232, 0.12);
+}
+
+
+/* =========================================
+   Notification list
+========================================= */
+
+.notifications-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.notifications-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100px;
+  padding: 20px;
+  border: 1px dashed #e3e5ee;
+  border-radius: 12px;
+  color: #8991a5;
+  font-size: 13px;
+  text-align: center;
+}
+
+.notification-error-text {
+  color: #d9534f;
+}
+
+.notification-retry-button {
+  padding: 7px 14px;
+  border: 1px solid #dedafc;
+  border-radius: 8px;
+  background: #f5f3ff;
+  color: #6551d9;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+
+/* =========================================
+   Notification actions
+========================================= */
+
+.notification-read-button {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #666;
+  cursor: pointer;
+}
+
+.notification-read-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+
+/* =========================================
+   Notification bell
+========================================= */
+
+.notification-bell-wrapper {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  background: #efedff;
+  color: #6259e8;
+}
+
+.notification-bell svg {
+  width: 20px;
+  height: 20px;
+}
+
+.notification-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.notification-delete-button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.notification-delete-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.notification-delete-button:hover:not(:disabled) {
+  background-color: #fee2e2;
+  color: #dc2626;
+}
+
+.notification-delete-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.notification-delete-button:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+.notification-delete-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid #d1d5db;
+  border-top-color: #dc2626;
+  border-radius: 50%;
+  animation: notification-spin 0.7s linear infinite;
+}
+
+@keyframes notification-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
