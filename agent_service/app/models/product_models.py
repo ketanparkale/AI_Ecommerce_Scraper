@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -26,5 +26,15 @@ class ProductResponse(ProductModel):
     title: str
     brand: str | None = None
     image_url: str | None = None
-    price: float | None = None
+
+    current_price: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "price",
+            "currentPrice",
+            "current_price",
+        ),
+        serialization_alias="currentPrice",
+    )
+
     colors: list[ColorVariant]
