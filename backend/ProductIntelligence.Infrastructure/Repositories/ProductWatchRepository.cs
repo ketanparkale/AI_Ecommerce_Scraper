@@ -47,7 +47,9 @@ namespace ProductIntelligence.Infrastructure.Repositories
                 .AsNoTracking()
                 .Include(watch => watch.Product)
                 .Include(watch => watch.ProductVariant)
-                .Where(watch => watch.UserId == userId)
+                .Where(watch =>
+                    watch.UserId == userId &&
+                    !watch.IsTriggered)
                 .OrderByDescending(watch => watch.CreatedAtUtc)
                 .ToListAsync(cancellationToken);
         }

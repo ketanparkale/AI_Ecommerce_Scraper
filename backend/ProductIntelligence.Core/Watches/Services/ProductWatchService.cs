@@ -32,6 +32,7 @@ public class ProductWatchService
         _notificationService = notificationService;
     }
 
+
     public async Task<Guid> CreateWatchAsync(
         Guid userId,
         CreateProductWatchRequestDto request,
@@ -66,7 +67,7 @@ public class ProductWatchService
 
         if (!Uri.TryCreate(request.ProductUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp &&
-             uri.Scheme != Uri.UriSchemeHttps))
+            uri.Scheme != Uri.UriSchemeHttps))
         {
             throw new ArgumentException("Invalid product URL.");
         }
@@ -95,8 +96,14 @@ public class ProductWatchService
                 "This product has sizes. Please select a size to create the watch.");
         }
 
-        // Resolve the selected variant only when the scraped product has sizes.
+        // Resolve the selected scraped variant only once.
         ProductVariant? selectedVariant = null;
+
+        // Initialize with existing DTO types so the tuple can be reassigned
+        // with the matching scraped color and size.
+        var selectedScrapedVariant = (
+            Color: colors.FirstOrDefault(),
+            Size: colors.SelectMany(c => c.Sizes ?? []).FirstOrDefault());
 
         if (hasSizes)
         {
@@ -104,10 +111,10 @@ public class ProductWatchService
                 .Where(c =>
                     !string.IsNullOrWhiteSpace(c.Color) &&
                     (string.IsNullOrWhiteSpace(request.Color) ||
-                     string.Equals(
-                         c.Color.Trim(),
-                         request.Color.Trim(),
-                         StringComparison.OrdinalIgnoreCase)))
+                    string.Equals(
+                        c.Color.Trim(),
+                        request.Color.Trim(),
+                        StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
             if (matchingColors.Count == 0)
@@ -134,22 +141,10 @@ public class ProductWatchService
 
             var selected = matchingVariants[0];
 
-            var productForVariant = await _productRepository.GetByUrlAsync(
-                request.ProductUrl,
-                cancellationToken);
-
-            // The product is created below if it does not already exist.
-            if (productForVariant is not null)
-            {
-                selectedVariant = await _variantRepository.GetByProductAndAttributesAsync(
-                    productForVariant.Id,
-                    selected.Color.Color,
-                    selected.Size.Size,
-                    cancellationToken);
-            }
+            selectedScrapedVariant = (selected.Color, selected.Size);
         }
 
-        // Find or create the product.
+        // Find the product only once.
         var product = await _productRepository.GetByUrlAsync(
             request.ProductUrl,
             cancellationToken);
@@ -178,39 +173,29 @@ public class ProductWatchService
 
         if (hasSizes)
         {
-            var selected = colors
-                .Where(c =>
-                    !string.IsNullOrWhiteSpace(c.Color) &&
-                    (string.IsNullOrWhiteSpace(request.Color) ||
-                     string.Equals(
-                         c.Color.Trim(),
-                         request.Color.Trim(),
-                         StringComparison.OrdinalIgnoreCase)))
-                .SelectMany(color => (color.Sizes ?? [])
-                    .Where(size =>
-                        string.Equals(
-                            size.Size?.Trim(),
-                            request.Size!.Trim(),
-                            StringComparison.OrdinalIgnoreCase))
-                    .Select(size => new { Color = color, Size = size }))
-                .Single();
+            var selectedColor = selectedScrapedVariant.Color!;
+            var selectedSize = selectedScrapedVariant.Size!;
 
-            selectedVariant ??= await _variantRepository.GetByProductAndAttributesAsync(
-                product.Id,
-                selected.Color.Color,
-                selected.Size.Size,
-                cancellationToken);
+            // Reuse the product retrieved above.
+            if (selectedVariant is null)
+            {
+                selectedVariant = await _variantRepository.GetByProductAndAttributesAsync(
+                    product.Id,
+                    selectedColor.Color,
+                    selectedSize.Size,
+                    cancellationToken);
+            }
 
             if (selectedVariant is null)
             {
                 selectedVariant = new ProductVariant(
                     productId: product.Id,
-                    color: selected.Color.Color,
-                    size: selected.Size.Size,
-                    price: selected.Size.Price,
-                    isAvailable: selected.Size.Available,
-                    colorExternalId: selected.Color.Pid,
-                    sizeExternalId: selected.Size.Pid);
+                    color: selectedColor.Color,
+                    size: selectedSize.Size,
+                    price: selectedSize.Price,
+                    isAvailable: selectedSize.Available,
+                    colorExternalId: selectedColor.Pid,
+                    sizeExternalId: selectedSize.Pid);
 
                 await _variantRepository.AddAsync(
                     selectedVariant,
@@ -219,15 +204,14 @@ public class ProductWatchService
             else
             {
                 selectedVariant.UpdateObservation(
-                    selected.Size.Price,
-                    selected.Size.Available,
-                    selected.Color.Pid,
-                    selected.Size.Pid);
+                    selectedSize.Price,
+                    selectedSize.Available,
+                    selectedColor.Pid,
+                    selectedSize.Pid);
             }
         }
 
         // A null variant ID means this is a product-level price watch.
-        // Create the watch.
         var watch = new ProductWatch(
             userId: userId,
             productId: product.Id,

@@ -38,7 +38,7 @@ class ZembraClient:
         network: str,
         slug: str,
         monitoring: str = "none",
-        max_attempts: int = 12,
+        max_attempts: int = 5,
         poll_interval: int = 5,
     ) -> dict:
 
@@ -53,9 +53,9 @@ class ZembraClient:
             "monitoring": monitoring,
         }
 
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=160) as client:
 
-            # Step 1: create the review job (this is the step that costs credits)
+            # create the review job (this is the step that costs credits)
             response = await client.post(
                 settings.zembra_api_url,
                 headers=headers,
@@ -70,7 +70,7 @@ class ZembraClient:
 
             logger.info("Zembra job created: %s", job_id)
 
-            # Step 2: poll the same job until it finishes
+            # poll the same job until it finishes
             for attempt in range(max_attempts):
                 try:
                     response = await client.get(

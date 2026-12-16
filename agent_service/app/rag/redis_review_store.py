@@ -405,7 +405,7 @@ class RedisReviewStore(ReviewRepository):
         self,
         product_id: str,
         embedding: list[float],
-        limit: int = 5,
+        limit: int = 10,
         min_rating: float | None = None,
         max_rating: float | None = None,
         max_distance: float | None = None

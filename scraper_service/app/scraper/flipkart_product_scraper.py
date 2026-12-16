@@ -1,9 +1,17 @@
+
+import asyncio
+import json
+import logging
+import time
+
 from urllib.parse import (
     parse_qs,
     urlencode,
     urlparse,
     urlunparse,
 )
+
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from app.models.product_response import (
     ProductResponse,
@@ -12,6 +20,9 @@ from app.models.product_response import (
 )
 from app.scraper.base_scraper import BaseScraper
 from app.browser.brightdata_browser import BrightDataBrowser
+
+
+logger = logging.getLogger(__name__)
 
 
 PRICE_JS = r"""
@@ -172,11 +183,88 @@ def build_variant_url(product_url: str, variant_pid: str) -> str:
     )
 
 
-
 class FlipkartProductScraper(BaseScraper[ProductResponse]):
 
     def __init__(self, browser: BrightDataBrowser):
         self.browser = browser
+
+    async def wait_for_variant_data(self, page) -> list[dict]:
+        """
+        Wait for the size selector to appear and its extracted data
+        to remain stable across consecutive readings.
+
+        This prevents extracting size information immediately after
+        DOMContentLoaded while Flipkart is still updating the page.
+        """
+
+        selector = 'a[href*="swatchAttr=size"]'
+
+        try:
+            await page.wait_for_selector(
+                selector,
+                state="attached",
+                timeout=15000,
+            )
+        except PlaywrightTimeoutError:
+            logger.warning(
+                "No size selector found on the product page."
+            )
+            return []
+
+        # Network idle is useful when available, but some pages may
+        # continue making background requests. Therefore, use a timeout.
+        try:
+            await page.wait_for_load_state(
+                "networkidle",
+                timeout=5000,
+            )
+        except PlaywrightTimeoutError:
+            logger.debug(
+                "Network did not become idle. "
+                "Checking variant DOM stability instead."
+            )
+
+        timeout_seconds = 15
+        required_stable_readings = 3
+
+        stable_readings = 0
+        previous_snapshot = None
+        latest_sizes = []
+
+        deadline = time.monotonic() + timeout_seconds
+
+        while time.monotonic() < deadline:
+            current_sizes = await page.evaluate(SIZES_JS)
+            latest_sizes = current_sizes
+
+            snapshot = json.dumps(
+                current_sizes,
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+
+            if current_sizes and snapshot == previous_snapshot:
+                stable_readings += 1
+            else:
+                stable_readings = 0
+
+            if stable_readings >= required_stable_readings:
+                logger.info(
+                    "Variant information stabilized. Found %d sizes.",
+                    len(current_sizes),
+                )
+                return current_sizes
+
+            previous_snapshot = snapshot
+
+            await asyncio.sleep(0.5)
+
+        logger.warning(
+            "Variant information did not stabilize within %d seconds.",
+            timeout_seconds,
+        )
+
+        return latest_sizes
 
     async def scrape(
         self,
@@ -227,25 +315,19 @@ class FlipkartProductScraper(BaseScraper[ProductResponse]):
         page = await self.browser.new_page()
 
         try:
-            # First load the original product page.
+            # Load the original product page.
             await page.goto(
                 url,
                 wait_until="domcontentloaded",
                 timeout=90000,
             )
 
-            # Size options are optional.
-            try:
-                await page.wait_for_selector(
-                    'a[href*="swatchAttr=size"]',
-                    timeout=5000,
-                )
-            except Exception:
-                pass
-
             title = await page.title()
+
+            # Wait for Flipkart's dynamic size information.
+            raw_sizes = await self.wait_for_variant_data(page)
+
             product_price = await page.evaluate(PRICE_JS)
-            raw_sizes = await page.evaluate(SIZES_JS)
             image_url = await page.evaluate(IMAGE_JS)
 
             current_pid = parse_qs(
@@ -268,6 +350,13 @@ class FlipkartProductScraper(BaseScraper[ProductResponse]):
                 )
 
                 sizes.append(item)
+
+                logger.info(
+                    "Extracted variant: size=%s, pid=%s, available=%s",
+                    item["size"],
+                    item["pid"],
+                    item["available"],
+                )
 
             # Fetch prices only for the requested variants.
             requested_pids = list(dict.fromkeys(
@@ -293,7 +382,7 @@ class FlipkartProductScraper(BaseScraper[ProductResponse]):
 
                 variant_prices[pid] = await page.evaluate(PRICE_JS)
 
-            # Attach the fetched prices to their matching sizes.
+            # Attach fetched prices to their matching sizes.
             for item in sizes:
                 pid = item["pid"]
 

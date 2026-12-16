@@ -87,7 +87,7 @@ async def test_review_ingestion():
         similar_reviews = await review_store.search_similar(
             product_id="test_product_001",
             embedding=query_embedding,
-            limit=2,
+            limit=10,
         )
 
         assert len(similar_reviews) > 0

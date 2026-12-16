@@ -6,9 +6,7 @@ from typing import Any
 from app.models.review_response import Review, ReviewResponse, ZembraUsage
 
 
-# --------------------------------------------------
 # Helpers
-# --------------------------------------------------
 
 def extract_product_id(url: str) -> str:
     """Flipkart product id from the URL path, e.g. 'itm1ff0105e41af8'."""
@@ -53,9 +51,7 @@ def parse_date(value: Any) -> date | None:
         return None
 
 
-# --------------------------------------------------
 # Review mapping
-# --------------------------------------------------
 
 def map_review(item: dict) -> Review:
     title, body = split_title_body(item.get("text"))
@@ -71,9 +67,7 @@ def map_review(item: dict) -> Review:
     )
 
 
-# --------------------------------------------------
 # Main mapper
-# --------------------------------------------------
 
 def map_review_response(raw: dict, product_id: str) -> ReviewResponse:
     if raw.get("status") != "SUCCESS":
@@ -108,7 +102,7 @@ def map_review_response(raw: dict, product_id: str) -> ReviewResponse:
 
         seen.add(review.review_id)
         reviews.append(review)
-
+    print(f"Mapped {len(reviews)} reviews for product {product_id}")
     return ReviewResponse(
         product_id=product_id,
         product_title=clean_text(target.get("name")),
