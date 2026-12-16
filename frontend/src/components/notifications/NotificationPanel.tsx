@@ -6,41 +6,11 @@ interface NotificationPanelProps {
   notifications: AppNotification[];
   loading: boolean;
   error: string;
-  updatingNotificationId: string | null;
+  updatingNotificationIds: Set<string>;
   deletingNotificationId: string | null;
   onRetry: () => void;
   onMarkAsRead: (notification: AppNotification) => void;
   onDelete: (notification: AppNotification) => void;
-}
-
-function getRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-
-  if (!Number.isFinite(date.getTime())) {
-    return "Unknown time";
-  }
-
-  const difference = Date.now() - date.getTime();
-
-  if (difference < 0) return "Just now";
-
-  const minutes = Math.floor(difference / 60_000);
-
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-
-  const hours = Math.floor(minutes / 60);
-
-  if (hours < 24) return `${hours}h ago`;
-
-  const days = Math.floor(hours / 24);
-
-  if (days < 7) return `${days}d ago`;
-
-  return date.toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-  });
 }
 
 function getNotificationIcon(type: AppNotification["type"]) {
@@ -68,7 +38,7 @@ export default function NotificationPanel({
   notifications,
   loading,
   error,
-  updatingNotificationId,
+  updatingNotificationIds,
   deletingNotificationId,
   onRetry,
   onMarkAsRead,
@@ -81,37 +51,38 @@ export default function NotificationPanel({
   return (
     <div className="overview-card notifications-card">
       <div className="overview-card-header">
-        <div>
-          <h2>Notifications</h2>
-          <p>
-            {unreadCount > 0
-              ? `${unreadCount} unread notification${
-                  unreadCount === 1 ? "" : "s"
-                }`
-              : "Your latest product updates"}
-          </p>
-        </div>
-
-        <div className="notification-bell-wrapper">
-          <span className="notification-bell" aria-hidden="true">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-              <path d="M10 21h4" />
-            </svg>
-          </span>
-
-          {unreadCount > 0 && (
-            <span className="notification-count-badge">
-              {unreadCount > 99 ? "99+" : unreadCount}
+        <div className="notification-card-header-content">
+          <div className="notification-bell-wrapper">
+            <span className="notification-bell" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+                <path d="M10 21h4" />
+              </svg>
             </span>
-          )}
+
+            {unreadCount > 0 && (
+              <span className="notification-count-badge">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </div>
+          <div>
+            <h2>Notifications</h2>
+            <p>
+              {unreadCount > 0
+                ? `${unreadCount} unread notification${
+                    unreadCount === 1 ? "" : "s"
+                  }`
+                : "Your latest product updates"}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -137,11 +108,8 @@ export default function NotificationPanel({
           </div>
         ) : (
           notifications.slice(0, 4).map((notification) => {
-            const isUpdating =
-              updatingNotificationId === notification.id;
-
-            const isDeleting =
-              deletingNotificationId === notification.id;
+            const isDeleting = deletingNotificationId === notification.id;
+            const isUpdating = updatingNotificationIds.has(notification.id);
 
             return (
               <article
@@ -149,6 +117,10 @@ export default function NotificationPanel({
                   notification.isRead ? "" : "unread"
                 }`}
                 key={notification.id}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMarkAsRead(notification);
+                }}
               >
                 {getNotificationIcon(notification.type)}
 
@@ -175,7 +147,12 @@ export default function NotificationPanel({
                   </div>
 
                   <p className="notification-price-message">
-                    <strong>Price target reached</strong>
+                    <strong>
+                      {notification.type === 1
+                        ? "Price target reached"
+                        : "Availability update"}
+                    </strong>
+
                     {getCurrentPrice(notification.message) && (
                       <> : {getCurrentPrice(notification.message)}</>
                     )}
@@ -185,30 +162,28 @@ export default function NotificationPanel({
                 <button
                   className="notification-delete-button"
                   type="button"
-                  disabled={isDeleting || isUpdating}
-                  onClick={() => onDelete(notification)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDelete(notification);
+                  }}
+                  disabled={isDeleting}
                   aria-label={`Delete notification: ${notification.productTitle}`}
                   title="Delete notification"
                 >
-                  {isDeleting ? (
-                    <span className="notification-delete-spinner" aria-label="Deleting..." />
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 6h18" />
-                      <path d="M8 6V4h8v2" />
-                      <path d="m19 6-1 14H6L5 6" />
-                      <path d="M10 11v5" />
-                      <path d="M14 11v5" />
-                    </svg>
-                  )}
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 6h18" />
+                    <path d="M8 6V4h8v2" />
+                    <path d="m19 6-1 14H6L5 6" />
+                    <path d="M10 11v5M14 11v5" />
+                  </svg>
                 </button>
               </article>
             );

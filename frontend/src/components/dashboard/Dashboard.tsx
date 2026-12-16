@@ -25,7 +25,7 @@ interface DashboardProps {
   onLogout: () => void;
 }
 
-const POLLING_INTERVAL = 30_000;
+const POLLING_INTERVAL = 10_000;
 
 function formatPrice(price: number | null | undefined): string {
   if (price == null) return "—";
@@ -66,6 +66,7 @@ export default function Dashboard({
 }: DashboardProps) {
   const pollingInProgress = useRef(false);
   const refreshRequested = useRef(false);
+  const previousNotificationIds = useRef<Set<string> | null>(null);
 
   const [chatOpen, setChatOpen] = useState(false);
   const [watches, setWatches] = useState<ProductWatch[]>([]);
@@ -77,12 +78,11 @@ export default function Dashboard({
   const [processingWatchId, setProcessingWatchId] =
     useState<string | null>(null);
 
-  // Notification state
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(true);
   const [notificationError, setNotificationError] = useState("");
-  const [updatingNotificationId, setUpdatingNotificationId] =
-    useState<string | null>(null);
+  const [updatingNotificationIds, setUpdatingNotificationIds] =
+  useState<Set<string>>(() => new Set());
   const [deletingNotificationId, setDeletingNotificationId] =
   useState<string | null>(null);
 
@@ -128,7 +128,8 @@ export default function Dashboard({
     [accessToken]
   );
 
-  // Fetch notifications from the backend.
+
+  // Fetch notifications and refresh watches when new notifications arrive.
   const loadNotifications = useCallback(async (): Promise<void> => {
     if (!accessToken) {
       setNotificationsLoading(false);
@@ -137,15 +138,35 @@ export default function Dashboard({
 
     try {
       const data = await getNotifications(accessToken);
+
+      const currentNotificationIds = new Set(
+        data.map((notification) => notification.id)
+      );
+
+      const previousIds = previousNotificationIds.current;
+
+      // Detect notifications received since the previous successful fetch.
+      const hasNewNotifications =
+        previousIds !== null &&
+        data.some((notification) => !previousIds.has(notification.id));
+
+      // Update the baseline after successfully fetching notifications.
+      previousNotificationIds.current = currentNotificationIds;
+
       setNotifications(data);
       setNotificationError("");
+
+      // Synchronize watches when a new notification arrives.
+      if (hasNewNotifications) {
+        void loadWatches();
+      }
     } catch (err) {
       console.error("Failed to load notifications:", err);
       setNotificationError("Unable to load notifications.");
     } finally {
       setNotificationsLoading(false);
     }
-  }, [accessToken]);
+  }, [accessToken, loadWatches]);
 
   // Initial watch load and periodic refresh.
   useEffect(() => {
@@ -170,7 +191,8 @@ export default function Dashboard({
     };
 
     void poll(true);
-
+    // return executes when user navigates away from the dashboard or component unmounts,
+    //  preventing memory leaks and stopping the polling loop.
     return () => {
       cancelled = true;
 
@@ -179,6 +201,7 @@ export default function Dashboard({
       }
     };
   }, [accessToken, loadWatches]);
+
 
   // Initial notification load and periodic refresh.
   useEffect(() => {
@@ -245,9 +268,15 @@ export default function Dashboard({
   const handleMarkNotificationAsRead = async (
     notification: AppNotification
   ): Promise<void> => {
-    if (notification.isRead || updatingNotificationId) return;
+    if (notification.isRead || updatingNotificationIds.has(notification.id)) {
+      return;
+    }
 
-    setUpdatingNotificationId(notification.id);
+    setUpdatingNotificationIds((current) => {
+      const next = new Set(current);
+      next.add(notification.id);
+      return next;
+    });
 
     try {
       await markNotificationAsRead(notification.id, accessToken);
@@ -259,13 +288,15 @@ export default function Dashboard({
             : item
         )
       );
-
-      setNotificationError("");
     } catch (err) {
-      console.error("Failed to update notification:", err);
-      setNotificationError("Unable to update notification.");
+      console.error("Failed to mark notification as read:", err);
+      setNotificationError("Unable to mark notification as read.");
     } finally {
-      setUpdatingNotificationId(null);
+      setUpdatingNotificationIds((current) => {
+        const next = new Set(current);
+        next.delete(notification.id);
+        return next;
+      });
     }
   };
 
@@ -417,7 +448,7 @@ export default function Dashboard({
               notifications={notifications}
               loading={notificationsLoading}
               error={notificationError}
-              updatingNotificationId={updatingNotificationId}
+              updatingNotificationIds={updatingNotificationIds}
               deletingNotificationId={deletingNotificationId}
               onRetry={loadNotifications}
               onMarkAsRead={handleMarkNotificationAsRead}
@@ -464,20 +495,59 @@ export default function Dashboard({
           </section>
 
           {/* Watches table */}
-          <section className="watches-section">
+          <section className="watches-section watch-table-header">
             <div className="section-heading">
               <div>
-                <h2>My Watches</h2>
-                <p>Keep an eye on the products that matter to you.</p>
-              </div>
+                <div className="watches-title">
+                  <div
+                    className="watches-title-icon"
+                    aria-label={`${watches.length} watches`}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
 
-              <button
-                className="secondary-button"
-                onClick={() => setChatOpen(true)}
-                type="button"
-              >
-                + Create watch with AI
-              </button>
+                    <span className="watches-icon-count">
+                      {loading ? "—" : watches.length.toString().padStart(2, "0")}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2>My Watches</h2>
+                  <p>Keep an eye on the products that matter to you.</p>
+                  </div>
+                </div>
+                
+               
+              </div>
+                 
+              <div className="watch-heading-actions">
+                <button
+                  className="watch-refresh-button"
+                  onClick={() => void loadWatches(true)}
+                  disabled={loading}
+                  type="button"
+                >
+                  ↻ Refresh
+                </button>
+
+                <button
+                  className="secondary-button"
+                  onClick={() => setChatOpen(true)}
+                  type="button"
+                >
+                  + Create watch with AI
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -496,124 +566,140 @@ export default function Dashboard({
               <div className="watch-error">{actionError}</div>
             )}
 
+            
             <div className="watches-table-wrapper">
-              <table className="watches-table">
-                <thead>
-                  <tr>
-                    <th>PRODUCT</th>
-                    <th>TRACKING CONDITION</th>
-                    <th>CURRENT PRICE</th>
-                    <th>STATUS</th>
-                    <th>ACTIONS</th>
-                  </tr>
-                </thead>
+              {/* Fixed table header */}
+              <div className="watches-table-header-container">
+                <table className="watches-table">
+                  <colgroup>
+                    <col style={{ width: "44%" }} />
+                    <col style={{ width: "19%" }} />
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "12%" }} />
+                    <col style={{ width: "12%" }} />
+                  </colgroup>
 
-                <tbody>
-                  {loading ? (
+                  <thead>
                     <tr>
-                      <td colSpan={5} className="empty-state">
-                        Loading your watches...
-                      </td>
+                      <th>PRODUCT</th>
+                      <th>TRACKING CONDITION</th>
+                      <th>CURRENT PRICE</th>
+                      <th>STATUS</th>
+                      <th>ACTIONS</th>
                     </tr>
-                  ) : watches.length === 0 && !error ? (
-                    <tr>
-                      <td colSpan={5} className="empty-state">
-                        No watches yet. Ask the AI assistant to create your
-                        first watch.
-                      </td>
-                    </tr>
-                  ) : (
-                    watches.map((watch) => (
-                      <tr key={watch.id}>
-                        <td>
-                          <div className="product-cell">
-                            {watch.productImageUrl ? (
-                              <img
-                                src={watch.productImageUrl}
-                                alt={watch.productName || "Product"}
-                              />
-                            ) : (
-                              <div className="product-image-placeholder">
-                                No image
-                              </div>
-                            )}
+                  </thead>
+                </table>
+              </div>
 
-                            <div>
-                              <strong>
-                                {watch.productName || "Product"}
-                              </strong>
-                              <span>
-                                {[watch.color, watch.size]
-                                  .filter(Boolean)
-                                  .join(" · ") || "Default variant"}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
+              {/* Scrollable table body */}
+              <div className="watches-table-scroll-container">
+                <table className="watches-table">
+                  <colgroup>
+                    <col style={{ width: "44%" }} />
+                    <col style={{ width: "19%" }} />
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "12%" }} />
+                    <col style={{ width: "12%" }} />
+                  </colgroup>
 
-                        <td>{getCondition(watch)}</td>
-
-                        <td className="price-cell">
-                          {formatPrice(watch.currentPrice)}
-                        </td>
-
-                        <td>
-                          <span
-                            className={`status-pill ${
-                              watch.isActive ? "active" : "paused"
-                            }`}
-                          >
-                            {watch.isActive ? "Active" : "Paused"}
-                          </span>
-                        </td>
-
-                        <td>
-                          <div className="watch-actions">
-                            <button
-                              title={
-                                watch.isActive ? "Pause watch" : "Resume watch"
-                              }
-                              disabled={processingWatchId === watch.id}
-                              onClick={() => void handleToggleWatch(watch)}
-                              type="button"
-                            >
-                              {processingWatchId === watch.id
-                                ? "…"
-                                : watch.isActive
-                                  ? "Ⅱ"
-                                  : "▶"}
-                            </button>
-
-                            <button
-                              title="Delete watch"
-                              disabled={processingWatchId === watch.id}
-                              onClick={() =>
-                                void handleDeleteWatch(watch.id)
-                              }
-                              type="button"
-                            >
-                              ×
-                            </button>
-                          </div>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={5} className="empty-state">
+                          Loading your watches...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : watches.length === 0 && !error ? (
+                      <tr>
+                        <td colSpan={5} className="empty-state">
+                          No watches yet. Ask the AI assistant to create your
+                          first watch.
+                        </td>
+                      </tr>
+                    ) : (
+                      watches.map((watch) => (
+                        <tr key={watch.id}>
+                          <td>
+                            <div className="product-cell">
+                              {watch.productImageUrl ? (
+                                <img
+                                  src={watch.productImageUrl}
+                                  alt={watch.productName || "Product"}
+                                />
+                              ) : (
+                                <div className="product-image-placeholder">
+                                  No image
+                                </div>
+                              )}
+
+                              <div>
+                                <strong>
+                                  {watch.productName || "Product"}
+                                </strong>
+                                <span>
+                                  {[watch.color, watch.size]
+                                    .filter(Boolean)
+                                    .join(" · ") || "Default variant"}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td>
+                            <span className="tracking-condition">
+                              {getCondition(watch)}
+                            </span>
+                          </td>
+
+                          <td className="price-cell">
+                            {formatPrice(watch.currentPrice)}
+                          </td>
+
+                          <td>
+                            <span
+                              className={`status-pill ${
+                                watch.isActive ? "active" : "paused"
+                              }`}
+                            >
+                              {watch.isActive ? "Active" : "Paused"}
+                            </span>
+                          </td>
+
+                          <td>
+                            <div className="watch-actions">
+                              <button
+                                title={
+                                  watch.isActive ? "Pause watch" : "Resume watch"
+                                }
+                                disabled={processingWatchId === watch.id}
+                                onClick={() => void handleToggleWatch(watch)}
+                                type="button"
+                              >
+                                {processingWatchId === watch.id
+                                  ? "…"
+                                  : watch.isActive
+                                    ? "Ⅱ"
+                                    : "▶"}
+                              </button>
+
+                              <button
+                                title="Delete watch"
+                                disabled={processingWatchId === watch.id}
+                                onClick={() => void handleDeleteWatch(watch.id)}
+                                type="button"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
-            <div className="table-footer">
-              Showing {loading ? "—" : watches.length} watches
-
-              <button
-                onClick={() => void loadWatches(true)}
-                disabled={loading}
-                type="button"
-              >
-                Refresh ↻
-              </button>
-            </div>
           </section>
 
           {/* AI tip */}

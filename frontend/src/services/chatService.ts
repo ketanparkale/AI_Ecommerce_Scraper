@@ -31,7 +31,7 @@ async function readErrorMessage(response: Response): Promise<string> {
       return parsed.message;
     }
   } catch {
-    // Use the response text if it is not JSON.
+    console.error("Response is not valid JSON:", responseText);
   }
 
   return responseText;

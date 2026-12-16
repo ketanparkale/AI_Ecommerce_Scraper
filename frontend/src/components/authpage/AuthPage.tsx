@@ -28,7 +28,7 @@ export default function AuthPage({
   const isRegister = mode === "register";
 
   async function handleSubmit(
-    event: React.FormEvent<HTMLFormElement>
+    event: React.SubmitEvent<HTMLFormElement>
   ) {
     event.preventDefault();
     setError("");

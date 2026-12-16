@@ -101,7 +101,7 @@ function App() {
 
   // Handle login and registration.
   const handleSubmit = async (
-    event: React.FormEvent<HTMLFormElement>
+    event: React.SubmitEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
 
