@@ -20,9 +20,7 @@ from app.models.monitoring_models import CreateWatchRequest
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------
 # Tool input schemas
-# ---------------------------------------------------------
 
 class PriceWatchInput(BaseModel):
     product_url: str = Field(
@@ -68,9 +66,7 @@ class WatchActionInput(BaseModel):
     )
 
 
-# ---------------------------------------------------------
 # Monitoring client dependency
-# ---------------------------------------------------------
 
 def _get_monitoring_client(runtime: ToolRuntime) -> MonitoringClient:
     context = runtime.context
@@ -86,17 +82,13 @@ def _get_monitoring_client(runtime: ToolRuntime) -> MonitoringClient:
     return MonitoringClient(access_token=access_token)
 
 
-# ---------------------------------------------------------
 # Response helper
-# ---------------------------------------------------------
 
 def _result(data: dict[str, Any]) -> str:
     return json.dumps(data, default=str)
 
 
-# ---------------------------------------------------------
 # Price watch
-# ---------------------------------------------------------
 
 def create_price_watch_tool(
     scraper_client: BaseScraperClient,
@@ -110,10 +102,10 @@ def create_price_watch_tool(
         color: str | None = None,
     ) -> str:
         try:
-            # 1. Scrape product information.
+            
             scraped_product = await scraper_client.scrape(product_url)
 
-            # 2. Determine whether the product has size variants.
+            # Determine whether the product has size variants.
             available_sizes = [
                 {
                     "color": color_variant.color,
@@ -143,7 +135,7 @@ def create_price_watch_tool(
                     ),
                 })
 
-            # 3. Get request-scoped monitoring client.
+            #  Get request-scoped monitoring client.
             client = _get_monitoring_client(runtime)
 
             request = CreateWatchRequest(
@@ -203,9 +195,7 @@ def create_price_watch_tool(
     )
 
 
-# ---------------------------------------------------------
 # Availability watch
-# ---------------------------------------------------------
 
 def create_size_availability_watch_tool(
     scraper_client: BaseScraperClient,
@@ -218,13 +208,13 @@ def create_size_availability_watch_tool(
         color: str | None = None,
     ) -> str:
         try:
-            # 1. Scrape product information.
+
             scraped_product = await scraper_client.scrape(product_url)
 
-            # 2. Get request-scoped monitoring client.
+            # Get request-scoped monitoring client.
             client = _get_monitoring_client(runtime)
 
-            # 3. Send product data and watch conditions together.
+            #  Send product data and watch conditions together.
             request = CreateWatchRequest(
                 product_url=product_url,
                 product=scraped_product,
@@ -282,9 +272,7 @@ def create_size_availability_watch_tool(
     )
 
 
-# ---------------------------------------------------------
 # Pause watch
-# ---------------------------------------------------------
 
 def pause_watch_tool() -> StructuredTool:
 
@@ -326,9 +314,7 @@ def pause_watch_tool() -> StructuredTool:
     )
 
 
-# ---------------------------------------------------------
 # Delete watch
-# ---------------------------------------------------------
 
 def delete_watch_tool() -> StructuredTool:
 

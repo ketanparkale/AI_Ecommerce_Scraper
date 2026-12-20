@@ -257,6 +257,7 @@ public class ProductWatchService
             ProductVariantId = watch.ProductVariantId,
             ProductName = watch.Product.Title,
             ProductImageUrl = watch.Product.ImageUrl,
+            ProductUrl = watch.Product.ProductUrl,
             Color = watch.ProductVariant?.Color ?? string.Empty,
             Size = watch.ProductVariant?.Size ?? string.Empty,
             TargetPrice = watch.TargetPrice,

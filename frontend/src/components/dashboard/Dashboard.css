@@ -127,7 +127,7 @@
   gap: 10px;
 }
 
-.profile-button,
+
 .logout-button {
   display: inline-flex;
   align-items: center;
@@ -143,22 +143,6 @@
   transition: all 0.2s ease;
 }
 
-.profile-button {
-  border-color: #e8e6ff;
-  background: #f5f5ff;
-  color: #6259e8;
-}
-
-.profile-button:hover,
-.profile-button.selected {
-  border-color: #d7d2ff;
-  background: #eae8ff;
-}
-
-.profile-button span,
-.logout-button span {
-  font-size: 17px;
-}
 
 .logout-button {
   border-color: #e5e7eb;
@@ -625,6 +609,18 @@ border: 1px solid rgba(236, 236, 236, 0.76);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.watches-table a {
+  text-decoration: none;
+  color: inherit;
+  transition: color 0.2s ease;
+  cursor: pointer;
+}
+
+.watches-table a:hover {
+  color: #6558e8;
+  text-decoration: none;
 }
 
 /* Tracking condition */

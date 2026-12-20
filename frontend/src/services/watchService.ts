@@ -9,6 +9,7 @@ export interface ProductWatch {
   productVariantId: string;
   productName?: string | null;
   productImageUrl?: string | null;
+  productUrl?: string | null;
   color: string | null;
   size: string | null;
   targetPrice: number | null;

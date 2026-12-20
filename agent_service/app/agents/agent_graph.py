@@ -136,7 +136,10 @@ def build_agent_graph(llm, tools, checkpointer):
         )
 
         response = await llm_with_tools.ainvoke(prompt_value)
-
+        print(
+            "LLM tool calls: %s",
+            response.tool_calls
+        )
         if not response.tool_calls and isinstance(response.content, str):
             response = response.model_copy(
                 update={
@@ -267,19 +270,14 @@ def build_agent_graph(llm, tools, checkpointer):
         return "format_response"
 
     def route_after_tools(state: AgentState) -> str:
-        """Route according to the result of the executed tools."""
         status = state.get("review_search_status")
 
         if status == "success":
-            return "format_response"
+            # Allow the agent to execute any remaining user requests.
+            return "agent"
 
         if status == "no_matches":
             attempts = _review_search_attempts(state)
-
-            logger.info(
-                "Review search returned no matches | attempts=%s",
-                attempts,
-            )
 
             if attempts < MAX_REVIEW_SEARCH_ATTEMPTS:
                 return "agent"
@@ -289,8 +287,6 @@ def build_agent_graph(llm, tools, checkpointer):
         if status == "error":
             return "search_error"
 
-        # Other tools, such as product and monitoring tools,
-        # return control to the agent.
         return "agent"
 
     # Register nodes.

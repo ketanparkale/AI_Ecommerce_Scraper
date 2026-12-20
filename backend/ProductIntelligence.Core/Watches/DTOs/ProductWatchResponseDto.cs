@@ -25,6 +25,8 @@ public class ProductWatchResponseDto
 
     public string? ProductImageUrl { get; set; }
 
+    public string? ProductUrl { get; set; }
+
     public bool IsActive { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }

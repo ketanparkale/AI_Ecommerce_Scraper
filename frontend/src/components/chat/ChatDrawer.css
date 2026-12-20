@@ -432,21 +432,24 @@
 .chat-input-area textarea {
   flex: 1;
   min-width: 0;
-  min-height: 24px;
-  max-height: 120px;
 
-  padding: 3px 0;
+  min-height: 70px;
+  max-height: 90px;
+
+  padding: 8px 0;
 
   border: none;
   outline: none;
-  resize: none;
+  resize: vertical;
 
   background: transparent;
   color: #26324a;
 
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
+
+  overflow-y: auto;
 }
 
 .chat-input-area textarea::placeholder {

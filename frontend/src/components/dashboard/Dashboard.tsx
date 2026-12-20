@@ -70,7 +70,6 @@ export default function Dashboard({
 
   const [chatOpen, setChatOpen] = useState(false);
   const [watches, setWatches] = useState<ProductWatch[]>([]);
-  const [activeNav, setActiveNav] = useState("Dashboard");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -351,25 +350,10 @@ export default function Dashboard({
                 Shop<span className="brand-highlight">Pilot</span>
               </span>
             </div>
-
-            <div className="breadcrumb">
-              Workspace / {activeNav}
-            </div>
           </div>
 
           <div className="topbar-right">
             <div className="profile-actions">
-              <button
-                className={`profile-button ${
-                  activeNav === "Profile" ? "selected" : ""
-                }`}
-                onClick={() => setActiveNav("Profile")}
-                type="button"
-              >
-                <span aria-hidden="true">♙</span>
-                Profile
-              </button>
-
               <button
                 className="logout-button"
                 onClick={onLogout}
@@ -634,7 +618,9 @@ export default function Dashboard({
 
                               <div>
                                 <strong>
-                                  {watch.productName || "Product"}
+                                  <a href={watch.productUrl ?? undefined} target="_blank" rel="noopener noreferrer" className="watches-table">
+                                    {watch.productName || "Product"}
+                                  </a>
                                 </strong>
                                 <span>
                                   {[watch.color, watch.size]

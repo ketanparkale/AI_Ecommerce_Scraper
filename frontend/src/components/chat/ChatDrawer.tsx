@@ -20,8 +20,15 @@ interface ChatDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   accessToken: string;
-  onChatResponse: () => void;
+  onChatResponse: (response: ChatResponse) => void;
 }
+
+interface StoredChat {
+  messages: Message[];
+  conversationId: string | null;
+}
+
+const CHAT_STORAGE_KEY = "ecommerce-ai-chat";
 
 const INITIAL_MESSAGE: Message = {
   id: "welcome",
@@ -103,15 +110,60 @@ function AssistantAnswer({
   );
 }
 
+function loadStoredChat(): StoredChat {
+    const fallback: StoredChat = {
+      messages: [INITIAL_MESSAGE],
+      conversationId: null,
+    };
+
+    try {
+      const stored = localStorage.getItem(CHAT_STORAGE_KEY);
+
+      if (!stored) {
+        return fallback;
+      }
+
+      const parsed: unknown = JSON.parse(stored);
+
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        !("messages" in parsed) ||
+        !Array.isArray(parsed.messages)
+      ) {
+        return fallback;
+      }
+
+      return {
+        messages: parsed.messages as Message[],
+        conversationId:
+          "conversationId" in parsed &&
+          typeof parsed.conversationId === "string"
+            ? parsed.conversationId
+            : null,
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
 export default function ChatDrawer({
   isOpen,
   onClose,
   accessToken,
   onChatResponse,
 }: ChatDrawerProps) {
-  const [messages, setMessages] = useState<Message[]>([INITIAL_MESSAGE]);
+  const [initialChat] = useState<StoredChat>(() => loadStoredChat());
+
+  const [messages, setMessages] = useState<Message[]>(
+    initialChat.messages
+  );
+
+  const [conversationId, setConversationId] = useState<string | null>(
+    initialChat.conversationId
+  );
   const [input, setInput] = useState("");
-  const [conversationId, setConversationId] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -128,9 +180,23 @@ export default function ChatDrawer({
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    const chat: StoredChat = {
+      messages,
+      conversationId,
+    };
+
+    localStorage.setItem(
+      CHAT_STORAGE_KEY,
+      JSON.stringify(chat)
+    );
+  }, [messages, conversationId]);
+
+
   const handleNewChat = () => {
-    // Avoid resetting the conversation while a request is in progress.
-    if (loading) return;
+    if (loading) {
+      return;
+    }
 
     setMessages([
       {
@@ -139,71 +205,75 @@ export default function ChatDrawer({
       },
     ]);
 
-    // A null conversation ID tells the backend to create a new conversation.
     setConversationId(null);
-
     setInput("");
     setError("");
-
-    inputRef.current?.focus();
   };
 
+
   const handleSend = async () => {
-    const message = input.trim();
+    const trimmedMessage = input.trim();
 
-    if (!message || loading) return;
-
-    if (!accessToken) {
-      setError("Please log in before using the AI assistant.");
+    if (!trimmedMessage || loading || !accessToken) {
       return;
     }
 
-    setInput("");
-    setError("");
+    const activeConversationId =
+      conversationId ?? crypto.randomUUID();
+
+    setConversationId(activeConversationId);
 
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: "user",
-      content: message,
+      content: trimmedMessage,
     };
 
-    setMessages((previous) => [...previous, userMessage]);
+    setMessages((previous) => [
+      ...previous,
+      userMessage,
+    ]);
+
+    setInput("");
     setLoading(true);
+    setError("");
 
     try {
-      const response: ChatResponse = await sendChatMessage(
+      const response = await sendChatMessage(
         {
-          message,
-          conversation_id: conversationId,
+          message: trimmedMessage,
+          conversation_id: activeConversationId,
         },
         accessToken
       );
 
       setConversationId(response.conversation_id);
 
+      const assistantMessage: Message = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        answer: response.answer,
+        iterationLimitReached: response.iteration_limit_reached,
+      };
+
       setMessages((previous) => [
         ...previous,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          answer: response.answer,
-          iterationLimitReached: response.iteration_limit_reached,
-        },
+        assistantMessage,
       ]);
 
-      // Refresh the dashboard after the agent has completed its response.
-      // This also handles cases where the response created a watch.
-      onChatResponse();
-    } catch (err) {
+      onChatResponse(response);
+    } catch (error) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to reach the AI assistant. Please try again."
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again."
       );
     } finally {
       setLoading(false);
     }
   };
+
+  
 
   if (!isOpen) return null;
 
@@ -306,7 +376,7 @@ export default function ChatDrawer({
               }}
               placeholder="Ask about a product..."
               disabled={loading}
-              rows={1}
+              rows={2}
               aria-label="Message"
             />
 
