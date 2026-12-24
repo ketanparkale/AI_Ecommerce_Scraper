@@ -20,5 +20,7 @@ class AgentState(MessagesState):
 
     review_search_status: str | None
     review_search_results: list[dict]
-
+    review_search_query: str | None
+    retrieval_grade: dict | None
+    retrieval_attempts: int
     answer: ReviewSummary | None

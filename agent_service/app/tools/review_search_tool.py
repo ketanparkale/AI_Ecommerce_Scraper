@@ -7,14 +7,15 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import InjectedToolCallId, StructuredTool
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
+from langsmith import traceable
 
 from app.services.review_search_service import ReviewSearchService
 
 logger = logging.getLogger(__name__)
 
-MAX_REVIEW_DISTANCE = 0.55
+MAX_REVIEW_DISTANCE = 0.70
 
-
+@traceable
 def create_review_search_tool(
     review_search_service: ReviewSearchService,
 ) -> StructuredTool:

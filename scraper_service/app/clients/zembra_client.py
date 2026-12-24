@@ -33,6 +33,8 @@ def _save_debug_copy(result: dict) -> None:
 
 class ZembraClient:
 
+    RETRIEVAL_SIZE_LIMIT = 200
+
     async def fetch_reviews(
         self,
         network: str,
@@ -51,6 +53,7 @@ class ZembraClient:
             "network": network,
             "slug": slug,
             "monitoring": monitoring,
+            "sizeLimit": self.RETRIEVAL_SIZE_LIMIT,
         }
 
         async with httpx.AsyncClient(timeout=160) as client:

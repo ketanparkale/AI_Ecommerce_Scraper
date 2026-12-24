@@ -1,10 +1,11 @@
 
 from langchain_core.tools import StructuredTool
+from langsmith import traceable
 
 from app.clients.base_scraper_client import BaseScraperClient
 from app.models.product_models import ProductResponse
 
-
+@traceable
 def create_product_tool(
     scraper_client: BaseScraperClient[ProductResponse],
 ) -> StructuredTool:

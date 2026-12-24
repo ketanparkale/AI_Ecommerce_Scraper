@@ -16,6 +16,7 @@ from app.clients.monitoring_client import (
     MonitoringClient,
 )
 from app.models.monitoring_models import CreateWatchRequest
+from langsmith import traceable
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,7 @@ def _result(data: dict[str, Any]) -> str:
 
 
 # Price watch
-
+@traceable
 def create_price_watch_tool(
     scraper_client: BaseScraperClient,
 ) -> StructuredTool:
@@ -196,7 +197,7 @@ def create_price_watch_tool(
 
 
 # Availability watch
-
+@traceable
 def create_size_availability_watch_tool(
     scraper_client: BaseScraperClient,
 ) -> StructuredTool:

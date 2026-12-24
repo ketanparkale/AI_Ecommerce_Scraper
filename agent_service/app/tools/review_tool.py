@@ -7,13 +7,14 @@ from langchain_core.tools import StructuredTool, InjectedToolCallId
 from langgraph.prebuilt import InjectedState
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
+from langsmith import traceable
 
 from app.services.review_fetch_service import ReviewFetchService
 
 
 logger = logging.getLogger(__name__)
 
-
+@traceable
 def create_review_tool(
     review_fetch_service: ReviewFetchService,
 ) -> StructuredTool:

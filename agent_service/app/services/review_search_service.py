@@ -3,6 +3,7 @@ import asyncio
 import re
 import hashlib
 
+from langsmith import traceable
 import numpy as np
 import logging
 
@@ -61,7 +62,7 @@ class ReviewSearchService:
 
         # Redis RediSearch supports | for OR between terms.
         return "|".join(keywords)
-
+    @traceable(name="RAG - Retrieve Product Reviews")
     async def search_similar_reviews(
         self,
         product_id: str,

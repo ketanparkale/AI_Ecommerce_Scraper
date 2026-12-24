@@ -89,6 +89,21 @@ async def chat(
                 "thread_id": str(conversation_id)
             },
             "recursion_limit": 15,
+
+            # LangSmith tracing information
+            "run_name": "ShopPilot Agent Chat",
+
+            "tags": [
+                "shoppilot",
+                "agent-chat",
+                "development",
+            ],
+
+            "metadata": {
+                "environment": "development",
+                "application": "shoppilot",
+                "endpoint": "/agent/chat",
+            },
         }
 
         logger.info(
